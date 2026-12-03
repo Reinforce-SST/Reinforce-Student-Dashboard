@@ -143,20 +143,19 @@ export default function SpgManagementClient() {
     void Promise.resolve().then(fetchSpgs);
   }, [fetchSpgs]);
 
-  // Resolve the actual SPG members; a first directory page misses members
-  // outside the top 50 and leaves their avatars as initials.
+  // Resolve the actual SPG members in one batched lookup.
   useEffect(() => {
     if (!token || !spgs.length) return;
     let active = true;
     const uids = [...new Set(spgs.flatMap((spg) => spg.member_ids || []))];
-    void Promise.allSettled(uids.map((uid) => api.getUserProfile(token, uid))).then((results) => {
+    void api.getUserProfilesBatch(token, uids).then((profiles) => {
       if (!active) return;
       const map: Record<string, { full_name: string; avatar_url?: string | null }> = {};
-      results.forEach((result, index) => {
-        if (result.status === "fulfilled") map[uids[index]] = { full_name: result.value.full_name, avatar_url: result.value.avatar_url };
-      });
+      for (const [uid, prof] of Object.entries(profiles)) {
+        map[uid] = { full_name: prof.full_name, avatar_url: prof.avatar_url };
+      }
       setMembersMap(map);
-    });
+    }).catch(() => {});
     return () => { active = false; };
   }, [token, spgs]);
 

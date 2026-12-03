@@ -13,9 +13,10 @@ contributions collection — awarding is a separate admin decision made through
 the contribution workflow afterwards.
 """
 
+import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from pydantic import ValidationError
 
@@ -102,7 +103,9 @@ def _persist(
         transaction.set(collection.document(record.id), record.model_dump())
         return record
 
-    return runner(db, work)
+    result = runner(db, work)
+    invalidate_report_counts_cache()
+    return result
 
 
 def submit_pdf_report(
@@ -251,8 +254,38 @@ def list_reports(
     return paged, next_cursor
 
 
+_REPORT_COUNTS_TTL_SECONDS = 30.0
+_report_counts_cache: Dict[str, Any] = {"timestamp": 0.0, "db_id": None, "counts": {}}
+
+
+def invalidate_report_counts_cache() -> None:
+    _report_counts_cache["timestamp"] = 0.0
+
+
 def count_reports(db: Any, spg_id: str) -> int:
     return sum(1 for _ in _reports_of(db, spg_id).stream())
+
+
+def count_reports_map(db: Any) -> Dict[str, int]:
+    """Return {spg_id: report_count} in a single collection scan, cached briefly."""
+    now = time.time()
+    if (
+        _report_counts_cache["db_id"] == id(db)
+        and now - _report_counts_cache["timestamp"] < _REPORT_COUNTS_TTL_SECONDS
+    ):
+        return _report_counts_cache["counts"]
+
+    counts: Dict[str, int] = {}
+    for snapshot in db.collection(REPORTS_COLLECTION).stream():
+        data = snapshot.to_dict() or {}
+        spg_id = data.get("spg_id")
+        if isinstance(spg_id, str) and spg_id:
+            counts[spg_id] = counts.get(spg_id, 0) + 1
+
+    _report_counts_cache["timestamp"] = now
+    _report_counts_cache["db_id"] = id(db)
+    _report_counts_cache["counts"] = counts
+    return counts
 
 
 def verify_report(
@@ -294,4 +327,6 @@ def verify_report(
         transaction.set(reference, verified.model_dump())
         return verified
 
-    return runner(db, work)
+    result = runner(db, work)
+    invalidate_report_counts_cache()
+    return result

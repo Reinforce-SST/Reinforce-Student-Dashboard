@@ -102,20 +102,18 @@ export default function AdminSpgManagementPanel({ token }: { token: string }) {
 
       setIdeas(ideaRes.items || []);
 
-      // Resolve member names and avatars
+      // Resolve member names and avatars in one batch
       const leadUids = [...new Set(spgList.map((s) => s.lead_id).filter(Boolean))];
-      void Promise.allSettled(leadUids.map((uid) => api.getUserProfile(token, uid))).then((results) => {
+      void api.getUserProfilesBatch(token, leadUids).then((profiles) => {
         const resolved: Record<string, { full_name: string; avatar_url?: string | null }> = {};
-        results.forEach((res, idx) => {
-          if (res.status === "fulfilled" && res.value) {
-            resolved[leadUids[idx]] = {
-              full_name: res.value.full_name || leadUids[idx],
-              avatar_url: res.value.avatar_url || null,
-            };
-          }
-        });
+        for (const [uid, prof] of Object.entries(profiles)) {
+          resolved[uid] = {
+            full_name: prof.full_name || uid,
+            avatar_url: prof.avatar_url || null,
+          };
+        }
         setMembersMap((prev) => ({ ...prev, ...resolved }));
-      });
+      }).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load SPGs.");
     } finally {

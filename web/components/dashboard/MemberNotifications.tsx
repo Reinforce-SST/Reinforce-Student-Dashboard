@@ -99,7 +99,13 @@ export default function MemberNotifications() {
   }, [open]);
 
   useEffect(() => {
-    const refreshOnFocus = () => setAttempt(value => value + 1);
+    let lastFocusRefresh = Date.now();
+    const refreshOnFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusRefresh < 60_000) return;
+      lastFocusRefresh = now;
+      setAttempt(value => value + 1);
+    };
     window.addEventListener("focus", refreshOnFocus);
     return () => window.removeEventListener("focus", refreshOnFocus);
   }, []);

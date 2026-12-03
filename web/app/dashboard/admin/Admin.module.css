@@ -1749,3 +1749,145 @@
   background: rgba(229, 183, 49, 0.08);
 }
 
+/* Member Directory Filters & Export Toolbar */
+.memberToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.memberHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.exportCsvBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #e5b731;
+  border: 1px solid #e5b731;
+  color: #121214;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.exportCsvBtn:hover:not(:disabled) {
+  background: #f0c345;
+  border-color: #f0c345;
+}
+
+.exportCsvBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.resetFiltersBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #212124;
+  border: 1px solid #31343a;
+  color: #d4d4d8;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.resetFiltersBtn:hover {
+  border-color: #e5b731;
+  color: #ffffff;
+}
+
+.memberFiltersGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 12px;
+  padding: 14px;
+  background: #141417;
+  border: 1px solid #2b2b34;
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+
+.memberFilterField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.memberFilterLabel {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #9e9ea4;
+}
+
+.memberFilterSelect,
+.memberFilterInput {
+  width: 100%;
+  background: #1b1b20;
+  border: 1px solid #31343a;
+  border-radius: 7px;
+  color: #ffffff;
+  font-size: 12.5px;
+  padding: 7px 10px;
+  outline: none;
+  font-family: inherit;
+}
+
+.memberFilterSelect:focus,
+.memberFilterInput:focus {
+  border-color: #e5b731;
+}
+
+.memberSocialToggles {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid #23232a;
+}
+
+.memberCheckLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #d4d4d8;
+  cursor: pointer;
+}
+
+.memberCheckLabel input {
+  accent-color: #e5b731;
+}
+
+.memberResultsBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: #9e9ea4;
+}
+

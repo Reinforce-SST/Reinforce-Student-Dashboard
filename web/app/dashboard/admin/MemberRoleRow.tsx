@@ -92,6 +92,19 @@ export default function MemberRoleRow({
             {isAdmin && <span className={styles.adminBadge}>Admin</span>}
           </div>
           <span className={styles.memberEmail}>{member.email || "No email"}</span>
+          <div className={styles.metaPills}>
+            {member.batch_year ? (
+              <span className={styles.metaPill}>Batch {member.batch_year}</span>
+            ) : null}
+            <span className={styles.metaPill}>{member.points?.total ?? 0} pts</span>
+            {member.is_verified ? (
+              <span className={`${styles.metaPill} ${styles.metaPillVerified}`}>
+                Discord Verified{member.discord_username ? ` · @${member.discord_username}` : ""}
+              </span>
+            ) : (
+              <span className={styles.metaPill}>Unverified</span>
+            )}
+          </div>
         </div>
       </div>
 

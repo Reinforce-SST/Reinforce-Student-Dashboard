@@ -128,6 +128,76 @@ class AdminWorkflowTests(unittest.TestCase):
         self.assertEqual(result.status_code, 503)
         self.assertIsNone(self.db.store["users/member-uid"].get("avatar_url"))
 
+    def test_admin_directory_avoids_n_plus_one_and_supports_filters_and_csv_export(self):
+        users.invalidate_users_cache()
+        self.db.store["users/alice-uid"] = {
+            "id": "alice-uid",
+            "email": "alice.2028@sst.scaler.com",
+            "full_name": "Alice Builder",
+            "is_admin": False,
+            "is_member": True,
+            "tier": "advanced",
+            "is_verified": True,
+            "discord_link_version": 1,
+            "discord_username": "alice_b",
+            "batch_year": 2028,
+            "skills": ["PyTorch", "FastAPI"],
+            "social_links": {"github": "https://github.com/alice"},
+            "points": {"total": 120, "research": 80, "product": 40, "kaggle": 0, "misc": 0},
+        }
+        self.db.store["users/bob-uid"] = {
+            "id": "bob-uid",
+            "email": "bob.2027@sst.scaler.com",
+            "full_name": "Bob Learner",
+            "is_admin": False,
+            "is_member": False,
+            "tier": "beginner",
+            "is_verified": False,
+            "batch_year": 2027,
+            "skills": ["Python"],
+            "social_links": {},
+            "points": {"total": 15, "research": 0, "product": 15, "kaggle": 0, "misc": 0},
+        }
+
+        with patch.object(users, "_get_user_live_points", side_effect=AssertionError("N+1 query should not run")):
+            res_all = self.client.get("/api/v1/users/admin-directory")
+            self.assertEqual(res_all.status_code, 200)
+            body_all = res_all.json()
+            self.assertEqual(body_all["total"], 4)
+            self.assertIn(2028, body_all["available_batches"])
+            self.assertIn(2027, body_all["available_batches"])
+
+            res_filtered = self.client.get(
+                "/api/v1/users/admin-directory?is_member=true&tier=advanced&is_verified=true&batch_year=2028&track=research&min_points=100&skill=pytorch&has_github=true&sort_by=points_desc"
+            )
+            self.assertEqual(res_filtered.status_code, 200)
+            self.assertEqual([item["id"] for item in res_filtered.json()["items"]], ["alice-uid"])
+
+            csv_res = self.client.get(
+                "/api/v1/users/admin-directory/export?is_member=true&batch_year=2028"
+            )
+            self.assertEqual(csv_res.status_code, 200)
+            self.assertIn("text/csv", csv_res.headers["content-type"])
+            self.assertIn("Alice Builder", csv_res.text)
+            self.assertNotIn("Bob Learner", csv_res.text)
+
+        self.user = dict(MEMBER)
+        self.assertEqual(self.client.get("/api/v1/users/admin-directory/export").status_code, 403)
+
+    def test_batch_user_profiles_resolves_canonical_and_alias_uids(self):
+        users.invalidate_users_cache()
+        self.user = dict(MEMBER)
+        res = self.client.post(
+            "/api/v1/users/batch",
+            json={"ids": ["admin-uid", "member-uid", "member@sst.scaler.com", "missing-uid"]},
+        )
+        self.assertEqual(res.status_code, 200)
+        profiles = res.json()["profiles"]
+        self.assertEqual(profiles["admin-uid"]["full_name"], "Admin")
+        self.assertEqual(profiles["member-uid"]["full_name"], "Member")
+        self.assertEqual(profiles["member@sst.scaler.com"]["id"], "member-uid")
+        self.assertNotIn("missing-uid", profiles)
+
 
 if __name__ == "__main__":
     unittest.main()

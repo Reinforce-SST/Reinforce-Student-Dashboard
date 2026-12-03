@@ -998,6 +998,9 @@ export const api = {
       status?: string;
       type?: string;
       track?: string;
+      event_id?: string;
+      idea_id?: string;
+      member_id?: string;
       recruiting?: boolean;
       limit?: number;
       cursor?: string;
@@ -1007,6 +1010,9 @@ export const api = {
     if (params?.status) query.set("status", params.status);
     if (params?.type) query.set("type", params.type);
     if (params?.track && params.track !== "all") query.set("track", params.track);
+    if (params?.event_id) query.set("event_id", params.event_id);
+    if (params?.idea_id) query.set("idea_id", params.idea_id);
+    if (params?.member_id) query.set("member_id", params.member_id);
     if (params?.recruiting !== undefined) query.set("recruiting", String(params.recruiting));
     if (params?.limit) query.set("limit", String(params.limit));
     if (params?.cursor) query.set("cursor", params.cursor);
@@ -1252,14 +1258,64 @@ export const api = {
       { ttl: 5 * 60 * 1000, tags: ["users", `user:${idOrEmail}`] }
     ),
 
-  getMyContributions: <T = ContributionRecord>(token: string, limit: number = 50, cursor?: string | null) => {
+  getUserProfilesBatch: async (token: string, ids: string[]): Promise<Record<string, StudentProfile>> => {
+    const uniqueIds = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+    const resolved: Record<string, StudentProfile> = {};
+    const missing: string[] = [];
+
+    for (const uid of uniqueIds) {
+      const cached = appCache.get<StudentProfile>(`user:profile:${uid}`);
+      if (cached && !appCache.isStale(`user:profile:${uid}`)) {
+        resolved[uid] = cached.data;
+      } else {
+        missing.push(uid);
+      }
+    }
+
+    for (let i = 0; i < missing.length; i += 100) {
+      const chunk = missing.slice(i, i + 100);
+      try {
+        const res = await request<{ profiles: Record<string, StudentProfile> }>("/users/batch", token, {
+          method: "POST",
+          body: JSON.stringify({ ids: chunk }),
+        });
+        for (const [uid, prof] of Object.entries(res.profiles || {})) {
+          resolved[uid] = prof;
+          appCache.set(`user:profile:${uid}`, prof, {
+            ttl: 5 * 60 * 1000,
+            tags: ["users", `user:${uid}`],
+          });
+        }
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          const fallback = await Promise.allSettled(chunk.map((uid) => api.getUserProfile(token, uid)));
+          fallback.forEach((result, index) => {
+            if (result.status === "fulfilled") {
+              resolved[chunk[index]] = result.value;
+            }
+          });
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    return resolved;
+  },
+
+  getMyContributions: <T = ContributionRecord>(token: string, limit: number = 50, cursor?: string | null, force?: boolean) => {
     const qs = new URLSearchParams();
     if (limit) qs.set("limit", String(limit));
     if (cursor) qs.set("cursor", cursor);
     const query = qs.toString();
-    return request<{ items: T[]; next_cursor?: string | null }>(
-      `/contributions/me${query ? `?${query}` : ""}`,
-      token
+    return appCache.fetch(
+      `contributions:me:${query}`,
+      () =>
+        request<{ items: T[]; next_cursor?: string | null }>(
+          `/contributions/me${query ? `?${query}` : ""}`,
+          token
+        ),
+      { ttl: 45 * 1000, tags: ["contributions"], force }
     );
   },
 
@@ -1321,9 +1377,14 @@ export const api = {
     if (params?.page) qs.set("page", String(params.page));
     if (params?.limit) qs.set("limit", String(params.limit));
     const query = qs.toString();
-    return request<{ events: EventSummaryItem[]; total: number }>(
-      `/events${query ? `?${query}` : ""}`,
-      token || undefined
+    return appCache.fetch(
+      `events:list:${token ? "auth" : "anon"}:${query}`,
+      () =>
+        request<{ events: EventSummaryItem[]; total: number }>(
+          `/events${query ? `?${query}` : ""}`,
+          token || undefined
+        ),
+      { ttl: 45 * 1000, tags: ["events"] }
     );
   },
 
@@ -1881,22 +1942,112 @@ export const api = {
     return res;
   },
 
-  adminDirectory: async (token: string, params: { search?: string; page?: number; page_size?: number } = {}) => {
+  adminDirectory: async (
+    token: string,
+    params: {
+      search?: string;
+      is_member?: boolean;
+      is_admin?: boolean;
+      tier?: MemberTier;
+      is_verified?: boolean;
+      batch_year?: number;
+      track?: string;
+      min_points?: number;
+      max_points?: number;
+      skill?: string;
+      has_github?: boolean;
+      has_linkedin?: boolean;
+      has_kaggle?: boolean;
+      sort_by?: string;
+      page?: number;
+      page_size?: number;
+    } = {},
+    signal?: AbortSignal
+  ) => {
     const query = new URLSearchParams();
     if (params.search) query.set("search", params.search);
+    if (params.is_member !== undefined) query.set("is_member", String(params.is_member));
+    if (params.is_admin !== undefined) query.set("is_admin", String(params.is_admin));
+    if (params.tier) query.set("tier", params.tier);
+    if (params.is_verified !== undefined) query.set("is_verified", String(params.is_verified));
+    if (params.batch_year !== undefined) query.set("batch_year", String(params.batch_year));
+    if (params.track) query.set("track", params.track);
+    if (params.min_points !== undefined) query.set("min_points", String(params.min_points));
+    if (params.max_points !== undefined) query.set("max_points", String(params.max_points));
+    if (params.skill) query.set("skill", params.skill);
+    if (params.has_github !== undefined) query.set("has_github", String(params.has_github));
+    if (params.has_linkedin !== undefined) query.set("has_linkedin", String(params.has_linkedin));
+    if (params.has_kaggle !== undefined) query.set("has_kaggle", String(params.has_kaggle));
+    if (params.sort_by) query.set("sort_by", params.sort_by);
     if (params.page) query.set("page", String(params.page));
     if (params.page_size) query.set("page_size", String(params.page_size));
+    const qs = query.toString();
     try {
-      return await request<{ items: StudentProfile[]; total: number; page: number; page_size: number; has_more: boolean }>(
-        `/users/admin-directory?${query.toString()}`,
-        token
-      );
+      return await request<{
+        items: StudentProfile[];
+        total: number;
+        page: number;
+        page_size: number;
+        has_more: boolean;
+        available_batches?: number[];
+      }>(`/users/admin-directory${qs ? `?${qs}` : ""}`, token, signal ? { signal } : {});
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        return api.browseUsers(token, params);
+        return api.browseUsers(token, { search: params.search, page: params.page, page_size: params.page_size });
       }
       throw err;
     }
+  },
+
+  adminExportDirectoryCsv: async (
+    token: string,
+    params: {
+      search?: string;
+      is_member?: boolean;
+      is_admin?: boolean;
+      tier?: MemberTier;
+      is_verified?: boolean;
+      batch_year?: number;
+      track?: string;
+      min_points?: number;
+      max_points?: number;
+      skill?: string;
+      has_github?: boolean;
+      has_linkedin?: boolean;
+      has_kaggle?: boolean;
+      sort_by?: string;
+    } = {}
+  ): Promise<Blob> => {
+    const query = new URLSearchParams();
+    if (params.search) query.set("search", params.search);
+    if (params.is_member !== undefined) query.set("is_member", String(params.is_member));
+    if (params.is_admin !== undefined) query.set("is_admin", String(params.is_admin));
+    if (params.tier) query.set("tier", params.tier);
+    if (params.is_verified !== undefined) query.set("is_verified", String(params.is_verified));
+    if (params.batch_year !== undefined) query.set("batch_year", String(params.batch_year));
+    if (params.track) query.set("track", params.track);
+    if (params.min_points !== undefined) query.set("min_points", String(params.min_points));
+    if (params.max_points !== undefined) query.set("max_points", String(params.max_points));
+    if (params.skill) query.set("skill", params.skill);
+    if (params.has_github !== undefined) query.set("has_github", String(params.has_github));
+    if (params.has_linkedin !== undefined) query.set("has_linkedin", String(params.has_linkedin));
+    if (params.has_kaggle !== undefined) query.set("has_kaggle", String(params.has_kaggle));
+    if (params.sort_by) query.set("sort_by", params.sort_by);
+    const qs = query.toString();
+    const res = await fetch(`${BASE}/users/admin-directory/export${qs ? `?${qs}` : ""}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!res.ok) {
+      let detail = `Failed to export members CSV (${res.status})`;
+      try {
+        const err = await res.json();
+        if (err.detail) detail = err.detail;
+      } catch {}
+      throw new ApiError(detail, res.status);
+    }
+    return res.blob();
   },
 
   adminAwardContribution: async (token: string, userId: string, payload: Record<string, unknown>) => {
@@ -2122,12 +2273,16 @@ export const api = {
   },
 
   /** List invitations received by current logged-in user. */
-  listMyInvitations: async (token: string, status = "pending", type?: string) => {
+  listMyInvitations: async (token: string, status = "pending", type?: string, force?: boolean) => {
     const q = new URLSearchParams();
     if (status) q.set("status", status);
     if (type) q.set("type", type);
     const qs = q.toString() ? `?${q.toString()}` : "";
-    return request<InvitationItem[]>(`/invitations/me${qs}`, token);
+    return appCache.fetch(
+      `invitations:me:${qs}`,
+      () => request<InvitationItem[]>(`/invitations/me${qs}`, token),
+      { ttl: 45 * 1000, tags: ["invitations"], force }
+    );
   },
 
   /** List invitations sent for a specific SPG or Event target. */

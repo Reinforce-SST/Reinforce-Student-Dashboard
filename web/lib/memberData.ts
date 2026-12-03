@@ -7,6 +7,7 @@ export type SpgQueryFilters = {
   status?: string;
   type?: string;
   event_id?: string;
+  member_id?: string;
 };
 
 export async function loadAllSpgs(

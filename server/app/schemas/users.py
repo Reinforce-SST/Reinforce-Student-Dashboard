@@ -208,3 +208,14 @@ class AdminMemberListResponse(BaseModel):
     page: int
     page_size: int
     has_more: bool
+    available_batches: List[int] = Field(default_factory=list)
+
+
+class BatchUserProfilesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: List[str] = Field(..., min_length=1, max_length=100)
+
+
+class BatchUserProfilesResponse(BaseModel):
+    profiles: dict[str, UserPublicResponse] = Field(default_factory=dict)
