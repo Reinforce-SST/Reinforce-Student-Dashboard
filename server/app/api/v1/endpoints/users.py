@@ -28,6 +28,9 @@ from app.services.firebase import db, upload_file_to_storage
 from app.services.images import ImageRejected, read_image
 from app.services.config import get_settings
 from app.schemas.users import (
+    AdminBulkSkippedItem,
+    AdminBulkUserUpdateRequest,
+    AdminBulkUserUpdateResponse,
     AdminUserUpdateRequest,
     AdminMemberListResponse,
     BatchUserProfilesRequest,
@@ -557,6 +560,101 @@ def upload_avatar(
 # Admin Management Endpoints
 # ---------------------------------------------------------------------------
 
+def _apply_user_status_update(
+    user_id: str,
+    doc_ref: Any,
+    *,
+    is_member: Optional[bool],
+    is_admin: Optional[bool],
+    tier: Optional[MemberTier],
+    role_label: Optional[str] = None,
+    set_role_label: bool = False,
+    admin: dict,
+    now: str,
+) -> None:
+    """Apply membership, admin claim, tier, and role_label updates to one canonical user."""
+    updates: Dict[str, Any] = {"updated_at": now}
+
+    if is_member is not None:
+        updates["is_member"] = is_member
+    if is_admin is not None:
+        if user_id == admin.get("uid") and not is_admin:
+            raise HTTPException(status_code=400, detail="You cannot remove your own admin access.")
+        try:
+            firebase_user = auth.get_user(user_id)
+            claims = dict(firebase_user.custom_claims or {})
+            if is_admin:
+                claims["admin"] = True
+            else:
+                claims.pop("admin", None)
+            auth.set_custom_user_claims(user_id, claims)
+        except auth.UserNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Firebase account not found") from exc
+        updates["is_admin"] = is_admin
+    if tier is not None:
+        updates["tier"] = tier.value
+    if set_role_label:
+        updates["role_label"] = role_label
+
+    doc_ref.set(updates, merge=True)
+
+
+@router.patch(
+    "/bulk-status",
+    response_model=AdminBulkUserUpdateResponse,
+    summary="Bulk update member status, admin role, or tier by email (Admin only)",
+)
+def bulk_update_user_status(
+    payload: AdminBulkUserUpdateRequest,
+    admin: dict = Depends(get_admin_user),
+) -> AdminBulkUserUpdateResponse:
+    """Allow admins to bulk-update is_member, is_admin, and/or tier for a list of emails."""
+    email_to_uid: Dict[str, str] = {}
+    for doc in db.collection(USERS_COLLECTION).stream():
+        data = doc.to_dict() or {}
+        if data.get("id") != doc.id:
+            continue
+        email_val = str(data.get("email") or "").strip().lower()
+        if email_val:
+            email_to_uid[email_val] = doc.id
+
+    now = now_iso()
+    updated_emails: List[str] = []
+    not_found_emails: List[str] = []
+    skipped: List[AdminBulkSkippedItem] = []
+
+    for email in payload.emails:
+        user_id = email_to_uid.get(email)
+        if not user_id:
+            not_found_emails.append(email)
+            continue
+
+        doc_ref = db.collection(USERS_COLLECTION).document(user_id)
+        try:
+            _apply_user_status_update(
+                user_id,
+                doc_ref,
+                is_member=payload.is_member,
+                is_admin=payload.is_admin,
+                tier=payload.tier,
+                admin=admin,
+                now=now,
+            )
+            updated_emails.append(email)
+        except HTTPException as exc:
+            skipped.append(AdminBulkSkippedItem(email=email, reason=str(exc.detail)))
+
+    if updated_emails:
+        invalidate_users_cache()
+
+    return AdminBulkUserUpdateResponse(
+        updated_count=len(updated_emails),
+        updated_emails=updated_emails,
+        not_found_emails=not_found_emails,
+        skipped=skipped,
+    )
+
+
 @router.patch("/{user_id}/status", response_model=UserMeResponse, summary="Update member status, admin role, or tier (Admin only)")
 def update_user_status(
     user_id: str,
@@ -573,31 +671,17 @@ def update_user_status(
     if data.get("id") != user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
-    now = now_iso()
-    updates: Dict[str, Any] = {"updated_at": now}
-
-    if payload.is_member is not None:
-        updates["is_member"] = payload.is_member
-    if payload.is_admin is not None:
-        if user_id == admin.get("uid") and not payload.is_admin:
-            raise HTTPException(status_code=400, detail="You cannot remove your own admin access.")
-        try:
-            firebase_user = auth.get_user(user_id)
-            claims = dict(firebase_user.custom_claims or {})
-            if payload.is_admin:
-                claims["admin"] = True
-            else:
-                claims.pop("admin", None)
-            auth.set_custom_user_claims(user_id, claims)
-        except auth.UserNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="Firebase account not found") from exc
-        updates["is_admin"] = payload.is_admin
-    if payload.tier is not None:
-        updates["tier"] = payload.tier.value
-    if "role_label" in payload.model_fields_set:
-        updates["role_label"] = payload.role_label
-
-    doc_ref.set(updates, merge=True)
+    _apply_user_status_update(
+        user_id,
+        doc_ref,
+        is_member=payload.is_member,
+        is_admin=payload.is_admin,
+        tier=payload.tier,
+        role_label=payload.role_label,
+        set_role_label="role_label" in payload.model_fields_set,
+        admin=admin,
+        now=now_iso(),
+    )
     invalidate_users_cache()
     updated = doc_ref.get().to_dict() or {}
     return _to_user_me(user_id, updated)
