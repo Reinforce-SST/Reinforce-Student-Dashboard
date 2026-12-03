@@ -7,6 +7,7 @@ import MemberIcon from "@/components/dashboard/MemberIcon";
 import LoadingBar from "@/components/dashboard/LoadingBar";
 import PaginationBar from "@/components/dashboard/PaginationBar";
 import MemberRoleRow from "./MemberRoleRow";
+import BulkEditMembersModal from "./BulkEditMembersModal";
 import styles from "./Admin.module.css";
 
 interface AdminMembersPanelProps {
@@ -54,6 +55,7 @@ export default function AdminMembersPanel({ token }: AdminMembersPanelProps) {
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [error, setError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [revision, setRevision] = useState(0);
@@ -219,6 +221,15 @@ export default function AdminMembersPanel({ token }: AdminMembersPanelProps) {
               Reset Filters
             </button>
           )}
+          <button
+            type="button"
+            className={styles.resetFiltersBtn}
+            onClick={() => setBulkEditOpen(true)}
+            title="Paste a list of emails to bulk update tier, membership, or admin access"
+          >
+            <MemberIcon name="users" size={14} />
+            Bulk Edit
+          </button>
           <button
             type="button"
             className={styles.exportCsvBtn}
@@ -490,6 +501,16 @@ export default function AdminMembersPanel({ token }: AdminMembersPanelProps) {
           disabled={loading}
         />
       )}
+
+      <BulkEditMembersModal
+        token={token}
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApplied={(message) => {
+          setStatusMessage(message);
+          setRevision((value) => value + 1);
+        }}
+      />
     </div>
   );
 }

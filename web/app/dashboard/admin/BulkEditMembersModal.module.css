@@ -1,0 +1,255 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 640px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: #18181b;
+  border: 1px solid #31343a;
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #2b2b34;
+  background: #1c1c20;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.closeBtn {
+  background: transparent;
+  border: 0;
+  color: #a1a1aa;
+  font-size: 1.25rem;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.closeBtn:hover:not(:disabled) {
+  color: #ffffff;
+  background: #27272a;
+}
+
+.body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  display: grid;
+  gap: 16px;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: #a1a1aa;
+  line-height: 1.5;
+}
+
+.fieldGroup {
+  display: grid;
+  gap: 6px;
+}
+
+.labelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e4e4e7;
+}
+
+.countPill {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e5b731;
+}
+
+.countPillError {
+  color: #f87171;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 140px;
+  resize: vertical;
+  background: #121215;
+  border: 1px solid #31343a;
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #f4f4f5;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.textarea:focus {
+  outline: none;
+  border-color: #e5b731;
+}
+
+.controlsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  padding: 14px;
+  background: #141417;
+  border: 1px solid #2b2b34;
+  border-radius: 10px;
+}
+
+.selectField {
+  display: grid;
+  gap: 6px;
+}
+
+.select {
+  background: #212124;
+  border: 1px solid #31343a;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: #f4f4f5;
+  font-size: 13px;
+}
+
+.select:focus {
+  outline: none;
+  border-color: #e5b731;
+}
+
+.warningNote {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(229, 183, 49, 0.1);
+  border: 1px solid rgba(229, 183, 49, 0.35);
+  color: #f5d061;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.errorBox {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+  font-size: 13px;
+}
+
+.resultBox {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #141417;
+  border: 1px solid #2b2b34;
+  font-size: 13px;
+}
+
+.resultSuccess {
+  color: #86efac;
+  font-weight: 600;
+  margin: 0;
+}
+
+.resultSectionTitle {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fbbf24;
+  margin: 0 0 4px 0;
+}
+
+.resultList {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 110px;
+  overflow-y: auto;
+  color: #d4d4d8;
+  font-size: 12.5px;
+  display: grid;
+  gap: 2px;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid #2b2b34;
+  background: #1c1c20;
+}
+
+.cancelBtn {
+  background: #212124;
+  border: 1px solid #31343a;
+  color: #d4d4d8;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cancelBtn:hover:not(:disabled) {
+  border-color: #e5b731;
+  color: #ffffff;
+}
+
+.applyBtn {
+  background: #e5b731;
+  border: 1px solid #e5b731;
+  color: #121214;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.applyBtn:hover:not(:disabled) {
+  background: #f0c345;
+  border-color: #f0c345;
+}
+
+.applyBtn:disabled,
+.cancelBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+

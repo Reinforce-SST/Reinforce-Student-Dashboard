@@ -198,6 +198,76 @@ class AdminWorkflowTests(unittest.TestCase):
         self.assertEqual(profiles["member@sst.scaler.com"]["id"], "member-uid")
         self.assertNotIn("missing-uid", profiles)
 
+    def test_bulk_update_user_status_by_email(self):
+        users.invalidate_users_cache()
+        self.db.store["users/alice-uid"] = {
+            "id": "alice-uid",
+            "email": "alice@sst.scaler.com",
+            "full_name": "Alice",
+            "is_admin": False,
+            "is_member": False,
+            "tier": "beginner",
+        }
+
+        # Non-admin rejected
+        self.user = dict(MEMBER)
+        res_forbidden = self.client.patch(
+            "/api/v1/users/bulk-status",
+            json={"emails": ["member@sst.scaler.com"], "is_member": True},
+        )
+        self.assertEqual(res_forbidden.status_code, 403)
+
+        # No fields specified rejected
+        self.user = dict(ADMIN)
+        res_empty = self.client.patch(
+            "/api/v1/users/bulk-status",
+            json={"emails": ["member@sst.scaler.com"]},
+        )
+        self.assertEqual(res_empty.status_code, 422)
+
+        # Partial update (tier + is_member only, does not touch Firebase claims)
+        res_partial = self.client.patch(
+            "/api/v1/users/bulk-status",
+            json={
+                "emails": [
+                    "  MEMBER@sst.scaler.com ",
+                    "alice@sst.scaler.com",
+                    "alice@sst.scaler.com",
+                    "unknown@sst.scaler.com",
+                ],
+                "is_member": True,
+                "tier": "advanced",
+            },
+        )
+        self.assertEqual(res_partial.status_code, 200)
+        body = res_partial.json()
+        self.assertEqual(body["updated_count"], 2)
+        self.assertEqual(body["updated_emails"], ["member@sst.scaler.com", "alice@sst.scaler.com"])
+        self.assertEqual(body["not_found_emails"], ["unknown@sst.scaler.com"])
+        self.assertEqual(body["skipped"], [])
+        self.assertTrue(self.db.store["users/member-uid"]["is_member"])
+        self.assertEqual(self.db.store["users/member-uid"]["tier"], "advanced")
+        self.assertFalse(self.db.store["users/member-uid"]["is_admin"])
+        self.assertTrue(self.db.store["users/alice-uid"]["is_member"])
+        self.assertEqual(self.db.store["users/alice-uid"]["tier"], "advanced")
+
+        # Admin update skips self-demotion while updating others
+        with patch.object(users.auth, "get_user", return_value=SimpleNamespace(custom_claims={"editor": True})), patch.object(users.auth, "set_custom_user_claims") as set_claims:
+            res_admin = self.client.patch(
+                "/api/v1/users/bulk-status",
+                json={
+                    "emails": [ADMIN["email"], "alice@sst.scaler.com"],
+                    "is_admin": False,
+                },
+            )
+        self.assertEqual(res_admin.status_code, 200)
+        admin_body = res_admin.json()
+        self.assertEqual(admin_body["updated_count"], 1)
+        self.assertEqual(admin_body["updated_emails"], ["alice@sst.scaler.com"])
+        self.assertEqual(len(admin_body["skipped"]), 1)
+        self.assertEqual(admin_body["skipped"][0]["email"], ADMIN["email"])
+        set_claims.assert_called_once_with("alice-uid", {"editor": True})
+
 
 if __name__ == "__main__":
     unittest.main()
