@@ -211,8 +211,12 @@ def list_spgs(
         for record in records
         if service.visible_to(record, _uid(user), _is_admin(user))
     ]
+    counts = reports_service.count_reports_map(db) if visible else {}
     return SPGPage(
-        items=[_respond(db, record) for record in visible],
+        items=[
+            SPGResponse(**record.model_dump(), report_count=counts.get(record.id, 0))
+            for record in visible
+        ],
         next_cursor=next_cursor,
     )
 

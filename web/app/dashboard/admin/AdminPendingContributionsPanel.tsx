@@ -50,16 +50,16 @@ export default function AdminPendingContributionsPanel({ token }: { token: strin
         if (!active) return;
         setItems(page.items);
         setError("");
-        // Records carry a UID only. Resolve each member once for display.
+        // Records carry a UID only. Resolve each member in one batch for display.
         const unknown = [...new Set(page.items.map((item) => item.user_id))];
-        void Promise.allSettled(unknown.map((uid) => api.getUserProfile(token, uid))).then((results) => {
+        void api.getUserProfilesBatch(token, unknown).then((profiles) => {
           if (!active) return;
           const resolved: Record<string, string> = {};
-          results.forEach((result, index) => {
-            if (result.status === "fulfilled" && result.value.full_name) resolved[unknown[index]] = result.value.full_name;
-          });
+          for (const [uid, prof] of Object.entries(profiles)) {
+            if (prof.full_name) resolved[uid] = prof.full_name;
+          }
           setNames((current) => ({ ...current, ...resolved }));
-        });
+        }).catch(() => {});
       })
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "The review queue could not be loaded."); })
       .finally(() => { if (active) setLoading(false); });

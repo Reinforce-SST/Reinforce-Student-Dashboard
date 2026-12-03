@@ -153,18 +153,10 @@ export default function AdminContributionEditorPanel({ token }: { token: string 
         );
 
         if (unknownUids.length > 0) {
-          Promise.allSettled(
-            unknownUids.map((uid) => api.getUserProfile(token, uid))
-          ).then((results) => {
+          api.getUserProfilesBatch(token, unknownUids).then((profiles) => {
             if (!active) return;
-            const newMap: Record<string, StudentProfile> = {};
-            results.forEach((r, idx) => {
-              if (r.status === "fulfilled" && r.value) {
-                newMap[unknownUids[idx]] = r.value;
-              }
-            });
-            setMemberProfiles((prev) => ({ ...prev, ...newMap }));
-          });
+            setMemberProfiles((prev) => ({ ...prev, ...profiles }));
+          }).catch(() => {});
         }
       })
       .catch((err) => {

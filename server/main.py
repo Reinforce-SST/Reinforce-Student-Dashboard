@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from starlette.responses import JSONResponse
 import logging
 import re
@@ -97,6 +98,7 @@ preview_origin_regex = (
 
 # Middleware is built in reverse registration order. Catch unhandled errors
 # inside CORS so even a 500 has the configured origin header.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(InternalErrorResponse)
 app.add_middleware(
     CORSMiddleware,

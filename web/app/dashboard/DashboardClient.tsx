@@ -62,7 +62,9 @@ function initials(name: string) {
 export default function DashboardClient() {
   const router = useRouter();
   const { token, profile } = useMember();
-  const cachedSpgs = appCache.get<SPGRecord[]>("spgs:all:{}");
+  const spgFilter = profile.id ? { member_id: profile.id } : undefined;
+  const spgCacheKey = spgFilter ? `spgs:all:${JSON.stringify(spgFilter)}` : "spgs:all:{}";
+  const cachedSpgs = appCache.get<SPGRecord[]>(spgCacheKey);
   const cachedEvents = appCache.get<EventSummaryItem[]>("events:upcoming");
   const cachedContribs = profile.id ? appCache.get<{ items: ContributionRecord[]; next_cursor?: string | null }>(`contribs:user:${profile.id}`) : null;
   const cachedBanners = appCache.get<{ banners: BannerDocument[] }>("banners:list");
@@ -124,7 +126,7 @@ export default function DashboardClient() {
       if (!cachedBanners || force) setBannerStatus("loading");
 
       const results = await Promise.allSettled([
-        loadAllSpgs(token, undefined, force),
+        loadAllSpgs(token, spgFilter, force),
         loadAllUpcomingEvents(token, force),
         profile.id
           ? appCache.fetch(

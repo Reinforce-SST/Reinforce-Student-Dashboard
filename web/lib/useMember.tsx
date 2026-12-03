@@ -16,13 +16,42 @@ type MemberState = {
 };
 const MemberContext = createContext<MemberState | null>(null);
 
+const PROFILE_SNAPSHOT_PREFIX = "reinforce:member:me:v1:";
+
+function readProfileSnapshot(identity: string): StudentProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(`${PROFILE_SNAPSHOT_PREFIX}${identity}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { profile?: StudentProfile; savedAt?: number };
+    if (!parsed?.profile || !parsed.savedAt || Date.now() - parsed.savedAt > 15 * 60 * 1000) {
+      return null;
+    }
+    return parsed.profile;
+  } catch {
+    return null;
+  }
+}
+
+function writeProfileSnapshot(identity: string, profile: StudentProfile): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(
+      `${PROFILE_SNAPSHOT_PREFIX}${identity}`,
+      JSON.stringify({ profile, savedAt: Date.now() })
+    );
+  } catch {
+    // Storage quota or privacy mode is non-fatal.
+  }
+}
+
 export function MemberProvider({ children }: { children: ReactNode }) {
   const { token, user, signOut } = useAuth();
   const identity = user?.uid;
   const [state, setState] = useState<{ identity: string; profile?: StudentProfile; error?: string } | null>(() => {
     if (!token || !identity) return null;
-    const cached = appCache.get<StudentProfile>(`member:me:${identity}`);
-    return cached ? { identity, profile: cached.data } : null;
+    const cached = appCache.get<StudentProfile>(`member:me:${identity}`)?.data ?? readProfileSnapshot(identity);
+    return cached ? { identity, profile: cached } : null;
   });
   const [attempt, setAttempt] = useState(0);
   const [signOutError, setSignOutError] = useState("");
@@ -31,6 +60,10 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     if (!token || !identity) return;
     let active = true;
     const cacheKey = `member:me:${identity}`;
+    const snap = appCache.get<StudentProfile>(cacheKey)?.data ?? readProfileSnapshot(identity);
+    if (snap) {
+      setState((current) => (current?.identity === identity && current.profile ? current : { identity, profile: snap }));
+    }
 
     appCache
       .fetch(cacheKey, () => api.me(token), {
@@ -40,6 +73,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
         force: attempt > 0,
       })
       .then((profile) => {
+        writeProfileSnapshot(identity, profile);
         if (active) setState({ identity, profile });
       })
       .catch(() => {
@@ -76,6 +110,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     async save(update) {
       const result = await api.updateProfile(token, update);
       appCache.set(`member:me:${identity}`, result, { tags: ["profile"], userScope: identity });
+      writeProfileSnapshot(identity, result);
       appCache.invalidateTags(["profile", "users", "leaderboard"]);
       setState(current => current?.identity === identity ? { identity, profile: result } : current);
     },

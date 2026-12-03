@@ -8,8 +8,6 @@ import { api, type StudentProfile, type EventSummaryItem } from "@/lib/api";
 import { getEventGraduationBatches, toISTInputString, parseDateOrIST } from "@/lib/eventsData";
 import { getBannerPresentation, isBannerDestination } from "@/lib/dashboardData";
 import MemberIcon from "@/components/dashboard/MemberIcon";
-import PaginationBar from "@/components/dashboard/PaginationBar";
-import LoadingBar from "@/components/dashboard/LoadingBar";
 import AdminTicketsPanel from "./AdminTicketsPanel";
 import AdminPendingContributionsPanel from "./AdminPendingContributionsPanel";
 import AdminContributionEditorPanel from "./AdminContributionEditorPanel";
@@ -18,7 +16,7 @@ import AdminLearningResourcesPanel from "./AdminLearningResourcesPanel";
 import AdminEventEditPanel from "./AdminEventEditPanel";
 import AdminEventCreatePanel from "./AdminEventCreatePanel";
 import AdminBannerEditPanel from "./AdminBannerEditPanel";
-import MemberRoleRow from "./MemberRoleRow";
+import AdminMembersPanel from "./AdminMembersPanel";
 import { useDebounce } from "@/lib/useDebounce";
 import styles from "./Admin.module.css";
 
@@ -200,30 +198,6 @@ export default function AdminClient({ initialTab }: { initialTab?: AdminTab } = 
   const [manualAddError, setManualAddError] = useState("");
   const [awardOccurredAt, setAwardOccurredAt] = useState(() => formatDateTimeInput(new Date().toISOString()));
   const awardOccurredAtRef = useRef<string | null>(null);
-  const [memberSearch, setMemberSearch] = useState("");
-  const debouncedMemberSearch = useDebounce(memberSearch, 400);
-  const [memberPage, setMemberPage] = useState(1);
-  const [memberPageSize, setMemberPageSize] = useState(20);
-  const [memberDirectory, setMemberDirectory] = useState<{ items: StudentProfile[]; total: number; has_more: boolean } | null>(null);
-  const [directoryLoading, setDirectoryLoading] = useState(false);
-  const [directoryError, setDirectoryError] = useState("");
-  const [directoryMessage, setDirectoryMessage] = useState("");
-  const [directoryRevision, setDirectoryRevision] = useState(0);
-
-  useEffect(() => {
-    setMemberPage(1);
-  }, [debouncedMemberSearch]);
-
-  useEffect(() => {
-    if (activeTab !== "members" || !token) return;
-    let active = true;
-    setDirectoryLoading(true);
-    api.adminDirectory(token, { search: debouncedMemberSearch.trim(), page: memberPage, page_size: memberPageSize })
-      .then((result) => { if (active) { setMemberDirectory(result); setDirectoryError(""); } })
-      .catch((error) => { if (active) setDirectoryError(error instanceof Error ? error.message : "Could not load members."); })
-      .finally(() => { if (active) setDirectoryLoading(false); });
-    return () => { active = false; };
-  }, [activeTab, token, debouncedMemberSearch, memberPage, memberPageSize, directoryRevision]);
 
   useEffect(() => {
     if (activeTab !== "contributions" || !token) {
@@ -1411,48 +1385,7 @@ export default function AdminClient({ initialTab }: { initialTab?: AdminTab } = 
       )}
 
       {/* TAB 6: Member Directory */}
-      {activeTab === "members" && (
-        <div className={styles.card}>
-          <div className={styles.cardHeader}>
-            <div>
-              <h3 className={styles.cardTitle}>
-                <MemberIcon name="users" size={18} />
-                Member Directory & Role Management
-              </h3>
-              <div className={styles.cardSubtitle}>
-                Manage membership and roles. Admin access takes effect after the member signs in again.
-              </div>
-            </div>
-          </div>
-
-          <div className={styles.formGroup}>
-            <label className={styles.formLabel} htmlFor="member-search">Search members by name or email</label>
-            <input id="member-search" className={styles.formInput} value={memberSearch} onChange={(event) => { setMemberSearch(event.target.value); setMemberPage(1); setDirectoryError(""); setDirectoryMessage(""); }} placeholder="Name or college email" />
-          </div>
-          <LoadingBar loading={directoryLoading} />
-          {directoryError && <p role="alert" className={styles.memberMessage}>{directoryError} <button type="button" className={styles.smallAction} onClick={() => { setDirectoryError(""); setDirectoryRevision((value) => value + 1); }}>Retry</button></p>}
-          {directoryMessage && <p role="status" className={styles.memberMessage}>{directoryMessage}</p>}
-          <div className={styles.memberList}>
-            {memberDirectory?.items.map((member) => <MemberRoleRow key={`${member.id}-${member.updated_at}`} member={member} token={token} onSaved={(message) => { setDirectoryMessage(message); setDirectoryRevision((value) => value + 1); }} />)}
-            {memberDirectory?.items.length === 0 && !directoryError && !directoryLoading && <p className={styles.cardSubtitle}>No members found.</p>}
-          </div>
-          {!directoryError && (
-            <PaginationBar
-              currentPage={memberPage}
-              totalItems={memberDirectory?.total ?? 0}
-              pageSize={memberPageSize}
-              onPageChange={setMemberPage}
-              onPageSizeChange={(sz) => {
-                setMemberPageSize(sz);
-                setMemberPage(1);
-              }}
-              pageSizeOptions={[20, 50, 100]}
-              itemLabel="members"
-              disabled={directoryLoading}
-            />
-          )}
-        </div>
-      )}
+      {activeTab === "members" && <AdminMembersPanel token={token || ""} />}
 
       {(activeTab === "articles" || activeTab === "ideas") && <AdminContentPanel token={token} kind={activeTab} />}
 

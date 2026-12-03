@@ -132,6 +132,13 @@ export function useAuth(): AuthState & { signOut: () => Promise<void> } {
     if (!isFirebaseConfigured) return;
     try {
       appCache.clear();
+      if (typeof window !== "undefined") {
+        for (const key of Object.keys(window.sessionStorage)) {
+          if (key.startsWith("reinforce:member:me:v1:")) {
+            window.sessionStorage.removeItem(key);
+          }
+        }
+      }
     } catch {
       // Ignore cache clearing errors
     }

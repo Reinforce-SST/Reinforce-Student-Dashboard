@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import hashlib
 import io
 import secrets
+import time
 from typing import Any, Dict, List, Optional, Set
 import uuid
 
@@ -148,6 +149,29 @@ def _doc_to_event_summary(doc: firestore.DocumentSnapshot) -> EventSummary:
     data = doc.to_dict() or {}
     data["id"] = doc.id
     return EventSummary.model_validate(data)
+
+
+_EVENTS_CACHE_TTL_SECONDS = 20.0
+_events_summary_cache: Dict[str, Any] = {"timestamp": 0.0, "db_id": None, "items": []}
+
+
+def invalidate_events_cache() -> None:
+    _events_summary_cache["timestamp"] = 0.0
+
+
+def _get_all_event_summaries() -> List[EventSummary]:
+    now = time.time()
+    if (
+        _events_summary_cache["db_id"] == id(db)
+        and now - _events_summary_cache["timestamp"] < _EVENTS_CACHE_TTL_SECONDS
+    ):
+        return _events_summary_cache["items"]
+
+    items = [_doc_to_event_summary(d) for d in db.collection(EVENTS_COLLECTION).stream()]
+    _events_summary_cache["timestamp"] = now
+    _events_summary_cache["db_id"] = id(db)
+    _events_summary_cache["items"] = items
+    return items
 
 
 def _parse_utc(value: str) -> datetime:
@@ -478,7 +502,6 @@ def list_events(
 ):
     """List events with rich filtering for status, track, type, and timeline."""
     is_admin = is_admin_user(current_user)
-    query = db.collection(EVENTS_COLLECTION)
 
     if (
         status_filter
@@ -489,32 +512,28 @@ def list_events(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="That event status is private.",
         )
-    if status_filter:
-        query = query.where("status", "==", status_filter.value)
-    elif not is_admin:
-        # Public visitors and non-admins only see published, registration_closed, ongoing, completed
-        query = query.where(
-            "status",
-            "in",
-            [
-                EventStatus.PUBLISHED.value,
-                EventStatus.REGISTRATION_CLOSED.value,
-                EventStatus.ONGOING.value,
-                EventStatus.COMPLETED.value,
-            ],
-        )
 
-    if track:
-        query = query.where("track", "==", track.value)
-    if event_type:
-        query = query.where("event_type", "==", event_type)
+    allowed_public_statuses = {
+        EventStatus.PUBLISHED.value,
+        EventStatus.REGISTRATION_CLOSED.value,
+        EventStatus.ONGOING.value,
+        EventStatus.COMPLETED.value,
+    }
 
-    docs = list(query.stream())
     events: List[EventSummary] = []
     now_str = now_iso()
 
-    for d in docs:
-        item = _doc_to_event_summary(d)
+    for item in _get_all_event_summaries():
+        if status_filter:
+            if item.status != status_filter.value:
+                continue
+        elif not is_admin and item.status not in allowed_public_statuses:
+            continue
+
+        if track and item.track != track.value:
+            continue
+        if event_type and item.event_type != event_type:
+            continue
 
         # Timeline filter
         if timeline == "upcoming":
@@ -2414,6 +2433,7 @@ def create_event(
             detail="Could not reserve a unique event slug.",
         )
 
+    invalidate_events_cache()
     return EventDocument.model_validate(event_data)
 
 
@@ -2483,6 +2503,7 @@ def update_event(
             detail="Another event already uses that slug.",
         )
 
+    invalidate_events_cache()
     updated_doc = db.collection(EVENTS_COLLECTION).document(event_id).get()
     return _doc_to_event_document(updated_doc)
 
@@ -2505,6 +2526,7 @@ def update_event_status(
         }
     )
 
+    invalidate_events_cache()
     updated_doc = db.collection(EVENTS_COLLECTION).document(event_id).get()
     return _doc_to_event_document(updated_doc)
 
@@ -3185,6 +3207,7 @@ def set_event_winners(
         }
     )
 
+    invalidate_events_cache()
     updated_doc = db.collection(EVENTS_COLLECTION).document(event_id).get()
     return _doc_to_event_document(updated_doc)
 

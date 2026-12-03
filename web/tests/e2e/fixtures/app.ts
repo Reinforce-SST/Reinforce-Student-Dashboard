@@ -145,6 +145,15 @@ async function handleApi(route: Route, world: World) {
     return ok({ track: search.get("track") ?? "total", total: fixture.leaderboardRows.length, entries: fixture.leaderboardRows });
   }
   if (path === "/users/admin-directory") return ok(page1(fixture.directoryRows));
+  if (path === "/users/batch" && method === "POST") {
+    const ids = Array.isArray((body as { ids?: unknown[] } | null)?.ids) ? (body as { ids: string[] }).ids : [];
+    const profiles: Record<string, unknown> = {};
+    for (const uid of ids) {
+      const row = fixture.directoryRows.find(item => item.id === uid);
+      profiles[uid] = row ?? (uid === world.profile.id ? world.profile : { ...world.profile, id: uid, full_name: uid });
+    }
+    return ok({ profiles });
+  }
   if (path === "/users" && method === "GET") {
     // Like the API: search matches name, email or id, case-insensitively.
     const q = (search.get("search") ?? "").toLowerCase();
