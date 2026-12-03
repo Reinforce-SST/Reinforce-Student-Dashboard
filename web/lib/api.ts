@@ -385,6 +385,8 @@ export type EventRegistration = {
   member_uids: string[];
   spg_id?: string | null;
   spg_status?: string | null;
+  idea_id?: string | null;
+  problem_statement_id?: string | null;
   roster_locked?: boolean;
   locked_at?: string | null;
   custom_responses?: Record<string, any>;
