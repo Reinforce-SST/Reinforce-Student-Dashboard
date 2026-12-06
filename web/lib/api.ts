@@ -1944,6 +1944,23 @@ export const api = {
     return res;
   },
 
+  adminBulkUpdateUserStatus: async (
+    token: string,
+    payload: { emails: string[]; is_admin?: boolean; is_member?: boolean; tier?: MemberTier }
+  ) => {
+    const res = await request<{
+      updated_count: number;
+      updated_emails: string[];
+      not_found_emails: string[];
+      skipped: Array<{ email: string; reason: string }>;
+    }>("/users/bulk-status", token, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    appCache.invalidateTags(["users", "profile", "leaderboard", "dashboard"]);
+    return res;
+  },
+
   adminDirectory: async (
     token: string,
     params: {

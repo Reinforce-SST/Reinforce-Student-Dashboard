@@ -8,6 +8,7 @@ from pydantic import (
     EmailStr,
     Field,
     field_validator,
+    model_validator,
 )
 
 from app.schemas.common import NonBlankStr
@@ -100,6 +101,49 @@ class AdminUserUpdateRequest(BaseModel):
         if clean.lower() in {"admin", "beginner", "advanced"}:
             raise ValueError("Use the dedicated Admin or tier control for this role")
         return clean
+
+
+class AdminBulkUserUpdateRequest(BaseModel):
+    """Payload for admins to bulk-update tier, membership, or admin status by email."""
+    model_config = ConfigDict(extra="forbid")
+
+    emails: List[str] = Field(..., min_length=1, max_length=500)
+    is_member: Optional[bool] = None
+    is_admin: Optional[bool] = None
+    tier: Optional[MemberTier] = None
+
+    @field_validator("emails")
+    @classmethod
+    def normalize_emails(cls, values: List[str]) -> List[str]:
+        seen: set[str] = set()
+        cleaned: List[str] = []
+        for raw in values:
+            email = str(raw or "").strip().lower()
+            if not email or email in seen:
+                continue
+            seen.add(email)
+            cleaned.append(email)
+        if not cleaned:
+            raise ValueError("Provide at least one email address")
+        return cleaned
+
+    @model_validator(mode="after")
+    def require_at_least_one_change(self) -> "AdminBulkUserUpdateRequest":
+        if self.is_member is None and self.is_admin is None and self.tier is None:
+            raise ValueError("Specify at least one field to update (tier, is_member, or is_admin)")
+        return self
+
+
+class AdminBulkSkippedItem(BaseModel):
+    email: str
+    reason: str
+
+
+class AdminBulkUserUpdateResponse(BaseModel):
+    updated_count: int
+    updated_emails: List[str]
+    not_found_emails: List[str]
+    skipped: List[AdminBulkSkippedItem]
 
 
 class DiscordVerifyRequest(BaseModel):

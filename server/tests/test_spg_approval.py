@@ -161,6 +161,21 @@ class SPGApprovalTests(unittest.TestCase):
         self.assertEqual(spg["type"], "project")
         self.assertEqual(spg["proposition_document_url"], "/dashboard/tickets/tkt_proposal")
 
+    def test_approval_allows_non_member_leader(self):
+        self.db.documents("users")["nonmember"] = {"id": "nonmember", "is_member": False}
+        self.db.documents("tickets")["tkt_nonmember"] = {
+            "id": "tkt_nonmember",
+            "category": "spg_registration",
+            "title": "SPG: Open",
+            "status": "open",
+            "priority": "medium",
+            "created_by_uid": "nonmember",
+            "fields": {"Project Name": "Open", "track": "kaggle", "leader_uid": "nonmember", "member_uids": []},
+        }
+        res = self.approve("tkt_nonmember")
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(self.db.documents("spgs")[res.json()["spg_id"]]["lead_id"], "nonmember")
+
 
 if __name__ == "__main__":
     unittest.main()

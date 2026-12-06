@@ -90,7 +90,7 @@ The unified registration ticket flow connects both the **Web Dashboard** (`/dash
    - Discord modal accepts designated leader UID and newline-separated member UIDs.
    - Both pathways submit to `POST /api/v1/tickets` (or write to `tickets` with backend schema validation).
 2. **Standardization & Safety Rules**:
-   - **Leader**: Mandatory single UID. Verified in Firestore; `is_member` must be `true`.
+   - **Leader**: Mandatory single canonical UID. Verified in Firestore (open to both club members and non-members).
    - **Members**: Optional list of UIDs, capped at a maximum of 6 members (excluding leader).
    - **Lifespan & Cadence**: Separated integer fields in days: `duration_days` and `frequency_days`.
    - **Track**: `research`, `product`, `kaggle`, or `general` without legacy color designations.

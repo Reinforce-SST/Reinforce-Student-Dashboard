@@ -457,7 +457,7 @@ def _linkable_idea(idea_id: Any, transaction: Any = None) -> Optional[Dict[str, 
 
 def _validate_spg_registration_fields(fields: Dict[str, Any], creator_uid: str) -> Dict[str, Any]:
     """Validate SPG registration fields with strict checks:
-    - Leader must be mandatory, single UID, and an active club member (is_member == True)
+    - Leader must be mandatory, single canonical UID (open to all registered users, including non-members)
     - Team members optional, list of UIDs, max 6
     - Duration and frequency must be separate fields, entered as positive integers in days
     """
@@ -485,12 +485,7 @@ def _validate_spg_registration_fields(fields: Dict[str, Any], creator_uid: str) 
     if leader_data.get("id") != leader_uid:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Team leader '{leader_uid}' must be a canonical member UID.",
-        )
-    if not leader_data.get("is_member", False):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Team leader '{leader_data.get('full_name', leader_uid)}' must be an active club member (is_member: true).",
+            detail=f"Team leader '{leader_uid}' must be a canonical user UID.",
         )
 
     # 2. Team Members
@@ -1025,8 +1020,8 @@ def approve_spg_ticket(
     if stored_track and stored_track != track.value:
         raise HTTPException(status_code=400, detail="The selected track differs from the submitted registration.")
     leader_snapshot = db.collection(USERS_COLLECTION).document(lead.strip()).get()
-    if not leader_snapshot.exists or not (leader_snapshot.to_dict() or {}).get("is_member"):
-        raise HTTPException(status_code=400, detail="The team leader must still be an active club member.")
+    if not leader_snapshot.exists or (leader_snapshot.to_dict() or {}).get("id") != lead.strip():
+        raise HTTPException(status_code=400, detail="The team leader must be a canonical user.")
 
     destination = None
     proposition_url = None

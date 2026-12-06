@@ -131,3 +131,13 @@ class TicketTests(unittest.TestCase):
         self.assertNotIn("idea_id", result)
         self.assertNotIn("Based on Idea", result)
 
+    def test_spg_registration_allows_non_member_leader(self):
+        self.db.store["users/uid-nonmember"] = {
+            "id": "uid-nonmember",
+            "full_name": "Non-Member Leader",
+            "is_member": False,
+        }
+        fields = {"leader_uid": "uid-nonmember", "member_uids": [], "duration_days": 60, "frequency_days": 14}
+        result = tickets._validate_spg_registration_fields(fields, "uid-nonmember")
+        self.assertEqual(result["leader_uid"], "uid-nonmember")
+

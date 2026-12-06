@@ -335,7 +335,7 @@ export default function TicketManagementClient() {
     }
   }, [profile, spgLeader]);
 
-  // Leader candidate search (strictly club members)
+  // Leader candidate search (open to all registered users)
   useEffect(() => {
     if (!isModalOpen || selectedCategory !== "spg_registration" || !isChangingLeader || !token) return;
     let active = true;
@@ -343,7 +343,6 @@ export default function TicketManagementClient() {
     setLeaderSearchError("");
     api.browseUsers(token, {
       search: debouncedLeaderSearch.trim() || undefined,
-      is_member: true,
       page_size: 50,
     })
       .then((res) => {
@@ -355,7 +354,7 @@ export default function TicketManagementClient() {
       .catch((error) => {
         if (active) {
           setLeaderCandidates([]);
-          setLeaderSearchError(error instanceof Error ? error.message : "Could not search club members.");
+          setLeaderSearchError(error instanceof Error ? error.message : "Could not search users.");
           setLeaderLoading(false);
         }
       });
@@ -660,10 +659,6 @@ export default function TicketManagementClient() {
     if (selectedCategory === "spg_registration") {
       if (!spgLeader?.id) {
         setSubmitError("Team leader is mandatory.");
-        return;
-      }
-      if (!spgLeader.is_member) {
-        setSubmitError(`The team leader (${spgLeader.full_name || spgLeader.id}) needs active club membership. Choose an active member or ask a club admin to update their membership.`);
         return;
       }
       if (spgDurationDays === "" || !Number.isInteger(spgDurationDays) || spgDurationDays <= 0 || spgDurationDays > 730) {
@@ -1312,13 +1307,13 @@ export default function TicketManagementClient() {
                         Team Leader <span style={{ color: "#e5b731" }}>*</span>
                       </label>
                       <span style={{ fontSize: "11px", color: "#8e8e93" }}>
-                        Mandatory (Club Member)
+                        Mandatory
                       </span>
                     </div>
 
                     {/* Selected Leader Display Card */}
                     {spgLeader && !isChangingLeader && (
-                      <div className={`${styles.leaderCard} ${!spgLeader.is_member ? styles.leaderCardWarning : ""}`}>
+                      <div className={styles.leaderCard}>
                         <div className={styles.leaderInfo}>
                           <div className={styles.leaderAvatar}>
                             {spgLeader.avatar_url ? (
@@ -1374,13 +1369,6 @@ export default function TicketManagementClient() {
                       </div>
                     )}
 
-                    {!spgLeader?.is_member && spgLeader && (
-                      <div className={styles.nonMemberWarning}>
-                        <MemberIcon name="alert-circle" size={14} />
-                        <span>The leader needs active club membership. Choose an active member or <Link href="/dashboard/tickets?category=support">request activation through a support ticket</Link>.</span>
-                      </div>
-                    )}
-
                     {/* Changing Leader Search Picker */}
                     {isChangingLeader && (
                       <div className={styles.recipientSearchContainer}>
@@ -1406,7 +1394,7 @@ export default function TicketManagementClient() {
                             aria-label="Search for a team leader"
                             value={leaderSearch}
                             onChange={(e) => setLeaderSearch(e.target.value)}
-                            placeholder="Search club members by name or email..."
+                            placeholder="Search users by name or email..."
                             className={styles.recipientSearchInput}
                             autoFocus
                           />
@@ -1424,7 +1412,7 @@ export default function TicketManagementClient() {
 
                         <div className={styles.candidateListContainer}>
                           {leaderLoading ? (
-                            <div className={styles.emptyCandidatesText}>Searching club members…</div>
+                            <div className={styles.emptyCandidatesText}>Searching users…</div>
                           ) : leaderSearchError ? (
                             <div className={styles.emptyCandidatesText} role="alert">{leaderSearchError}</div>
                           ) : leaderCandidates.length === 0 ? (

@@ -342,8 +342,8 @@ not read this collection directly.
 An SPG registration ticket enforces strict validation on submission (`POST /api/v1/tickets`):
 1. **Team Leader (`leader_uid` / `Team Leader`)**:
    - Mandatory single Firebase UID.
-   - Defaults in the web frontend to the creator's UID (`profile.id`), but can be reassigned to any member.
-   - **Club Member Guard**: The leader UID **must** exist in the `users` collection with `is_member: true`. Non-members are rejected with HTTP 400.
+   - Defaults in the web frontend to the creator's UID (`profile.id`), but can be reassigned to any registered user.
+   - **Canonical User Guard**: The leader UID **must** exist as a canonical user document in the `users` collection (`data.id == leader_uid`). Open to both club members and non-members.
 2. **Team Members (`member_uids` / `Team Members`)**:
    - Optional list of collaborator Firebase UIDs.
    - **Cap**: Maximum of 6 members (excluding the team leader). Submissions with > 6 members are rejected with HTTP 400.
