@@ -11,7 +11,6 @@ from pydantic import (
     model_validator,
 )
 
-from app.schemas.common import NonBlankStr
 
 ALLOWED_EMAIL_DOMAINS = ("@sst.scaler.com", "@scaler.com")
 
