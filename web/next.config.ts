@@ -13,8 +13,9 @@ function originOf(url: string | undefined): string {
 
 const isDev = process.env.NODE_ENV !== "production";
 const apiOrigin = originOf(process.env.NEXT_PUBLIC_API_BASE_URL);
-const firebaseAuthDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
-  ? `https://${process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN}`
+const rawAuthDomain = (process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "").trim();
+const firebaseAuthDomain = rawAuthDomain
+  ? originOf(rawAuthDomain.includes("://") ? rawAuthDomain : `https://${rawAuthDomain}`)
   : "";
 
 // The reinforce-sst.com family covers prod + the separate staging API host
@@ -34,7 +35,6 @@ const connectSrc = [
 // uses helper iframes against the project's own authDomain and Google identity.
 const frameSrc = [
   "'self'",
-  "https://*.firebaseapp.com",
   "https://accounts.google.com",
   firebaseAuthDomain,
 ]
@@ -47,7 +47,7 @@ const scriptSrc = [
   "'self'",
   "'unsafe-inline'",
   "https://apis.google.com",
-  "https://*.firebaseapp.com",
+  firebaseAuthDomain,
   isDev ? "'unsafe-eval'" : "",
 ]
   .filter(Boolean)

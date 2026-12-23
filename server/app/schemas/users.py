@@ -20,11 +20,19 @@ class MemberTier(str, Enum):
     ADVANCED = "advanced"
 
 
+from app.schemas.common import reject_dangerous_scheme, validate_http_url
+
+
 class SocialLinks(BaseModel):
-    github: Optional[str] = None
-    kaggle: Optional[str] = None
-    linkedin: Optional[str] = None
-    discord: Optional[str] = None
+    github: Optional[str] = Field(default=None, max_length=300)
+    kaggle: Optional[str] = Field(default=None, max_length=300)
+    linkedin: Optional[str] = Field(default=None, max_length=300)
+    discord: Optional[str] = Field(default=None, max_length=300)
+
+    @field_validator("github", "kaggle", "linkedin", "discord")
+    @classmethod
+    def validate_social_link(cls, value: Optional[str]) -> Optional[str]:
+        return reject_dangerous_scheme(value)
 
 
 class TrackPoints(BaseModel):
@@ -75,7 +83,7 @@ class UserUpdateRequest(BaseModel):
     def reject_inline_avatar(cls, value: Optional[str]) -> Optional[str]:
         if value is not None and value.strip().lower().startswith("data:"):
             raise ValueError("Upload the image instead of saving a data URL")
-        return value
+        return validate_http_url(value, allow_relative=True)
 
 
 class AdminUserUpdateRequest(BaseModel):

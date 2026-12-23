@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { api, type AdminTicketFilters, type ApiTicketDetail, type TicketCategory, type TicketPriority, type TicketStatus, type TicketSummary } from "@/lib/api";
 import MemberIcon from "@/components/dashboard/MemberIcon";
+import { safeUrl } from "@/lib/url";
 import PaginationBar from "@/components/dashboard/PaginationBar";
 import LoadingBar from "@/components/dashboard/LoadingBar";
 import styles from "./AdminWorkflows.module.css";
@@ -310,10 +311,10 @@ function AdminSpgReview({ item, token, onUpdated }: { item: TicketSummary; token
         {vision && <div className={styles.goals}><span>Vision &amp; deliverables</span><p>{vision}</p></div>}
         {firstSteps && <div className={styles.goals}><span>First steps (weeks 1–2)</span><p>{firstSteps}</p></div>}
         {initialMilestones && <div className={styles.goals}><span>Initial milestones</span><p style={{ whiteSpace: "pre-wrap" }}>{initialMilestones}</p></div>}
-        {proposalDocUrl && (
+        {safeUrl(proposalDocUrl) && (
           <div className={styles.goals}>
             <span>Proposal document link</span>
-            <p><a href={proposalDocUrl} target="_blank" rel="noreferrer" style={{ color: "var(--brand, #E5B731)", textDecoration: "underline" }}>{proposalDocUrl} ↗</a></p>
+            <p><a href={safeUrl(proposalDocUrl)!} target="_blank" rel="noreferrer" style={{ color: "var(--brand, #E5B731)", textDecoration: "underline" }}>{proposalDocUrl} ↗</a></p>
           </div>
         )}
         {item.spg_id && <Link href={`/dashboard/spg/${encodeURIComponent(item.spg_id)}`} className={styles.createdGroupLink}>Open created SPG →</Link>}
