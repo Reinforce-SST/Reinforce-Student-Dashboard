@@ -3950,6 +3950,8 @@ def _apply_matrix_attendance(
         attendance_pts = reward_config.get("attendance_points", 0)
         track = reward_config.get("track", "general")
         event_title = event_data.get("title", "Club Event")
+        start_time_raw = (event_data.get("schedule") or {}).get("start_time")
+        occurred_at = _parse_utc(start_time_raw) if start_time_raw else now_timestamp
 
         if attendance_pts > 0:
             try:
@@ -3959,16 +3961,15 @@ def _apply_matrix_attendance(
                     award=AdminAwardUser(
                         category=payload.category,
                         track=_contribution_track(track),
-                        title=f"Event Attendance: {event_title}"[:200],
-                        description=f"Attended {event_title} on {now_timestamp[:10]}",
+                        title=f"Event attendance: {event_title}"[:200],
+                        description=f"Attended {event_title}",
                         points=attendance_pts,
                         event_id=event_id,
-                        occurred_at=now_timestamp,
+                        occurred_at=occurred_at,
                     ),
                     admin_id=admin_uid,
                 )
                 contribution_service.sync_user_points(db, payload.user_id)
-                _sync_user_points(db, payload.user_id)
                 from app.api.v1.endpoints.users import invalidate_users_cache
                 invalidate_users_cache()
             except ContributionError as exc:
@@ -4143,7 +4144,6 @@ def _sync_matrix_contribution_award(
             ref.set(rec.model_dump())
 
         contribution_service.sync_user_points(db, user_id)
-        _sync_user_points(db, user_id)
         from app.api.v1.endpoints.users import invalidate_users_cache
         invalidate_users_cache()
     except Exception as exc:

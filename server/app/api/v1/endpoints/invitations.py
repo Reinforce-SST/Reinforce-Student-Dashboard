@@ -208,10 +208,12 @@ def create_invitation(
                 detail="User is already a member of this team.",
             )
 
-        # Check if invitee is already registered for this event
+        # Check if invitee is already registered for this event (as lead or team member)
         invitee_regs = list(regs_ref.where("user_id", "==", payload.invitee_uid).stream())
+        invitee_member_regs = list(regs_ref.where("member_uids", "array_contains", payload.invitee_uid).stream())
         active_invitee = [
-            r for r in invitee_regs if (r.to_dict() or {}).get("status") in ("registered", "waitlisted")
+            r for r in (invitee_regs + invitee_member_regs)
+            if (r.to_dict() or {}).get("status") in ("registered", "waitlisted")
         ]
         if active_invitee:
             raise HTTPException(
@@ -410,6 +412,14 @@ def accept_invitation(
             verified_event_spg_id = reg_d.get("spg_id")
             members = set(reg_d.get("member_uids") or [])
             if invitee_uid not in members:
+                event_snap = event_ref.get()
+                event_d = event_snap.to_dict() or {} if event_snap.exists else {}
+                max_size = (event_d.get("participation") or {}).get("max_team_size") or 4
+                if len(members) >= max_size:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Team is already at maximum capacity ({max_size} members).",
+                    )
                 members.add(invitee_uid)
                 target_reg.reference.update({
                     "member_uids": list(members),
@@ -474,6 +484,11 @@ def decline_invitation(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You are not authorized to decline this invitation.",
+        )
+    if inv_data.get("status") != InvitationStatus.PENDING.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invitation has already been {inv_data.get('status')}.",
         )
 
     now = now_iso()

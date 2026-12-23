@@ -887,6 +887,14 @@ def approve_idea(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ticket is not an Idea Jar proposal.",
         )
+    if (
+        ticket_data.get("status") in (TicketStatus.RESOLVED.value, TicketStatus.CLOSED.value)
+        or ticket_data.get("approved_idea_id")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This Idea Jar proposal has already been resolved or closed.",
+        )
 
     detail = _ticket_to_idea_detail(idea_id, ticket_data)
     new_idea_id = f"idea_{uuid.uuid4().hex[:8]}"
@@ -1015,6 +1023,11 @@ def delete_idea(
     ticket_ref = db.collection(TICKETS_COLLECTION).document(idea_id)
     ticket_doc = ticket_ref.get()
     if ticket_doc.exists:
+        tdata = ticket_doc.to_dict() or {}
+        if tdata.get("category") != TicketCategory.IDEA_JAR.value:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Idea not found."
+            )
         now = now_iso()
         ticket_ref.update({
             "status": TicketStatus.CLOSED.value,
