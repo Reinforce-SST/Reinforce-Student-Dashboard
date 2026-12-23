@@ -8,6 +8,7 @@ the group lead, which the invitee can accept or decline.
 import secrets
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import status as http_status
 
 from app.api.security import get_current_user
 from app.services.firebase import db
@@ -103,7 +104,7 @@ def create_invitation(
 
     target_name = ""
     event_id: Optional[str] = payload.event_id
-    spg_id: Optional[str] = payload.spg_id
+    spg_id: Optional[str] = None
     team_name: Optional[str] = payload.team_name
 
     # 3. Validate target and permissions based on invitation type
@@ -173,7 +174,24 @@ def create_invitation(
 
         reg_data = reg_doc.to_dict() or {}
         team_name = reg_data.get("team_name") or team_name or "Team"
-        spg_id = reg_data.get("spg_id") or spg_id
+        # Never trust client-supplied payload.spg_id for event invitations;
+        # only use the SPG actually bound to the inviter's event registration.
+        spg_id = reg_data.get("spg_id")
+        if spg_id:
+            linked_spg = db.collection(SPGS_COLLECTION).document(spg_id).get()
+            if not linked_spg.exists:
+                spg_id = None
+            else:
+                linked_spg_data = linked_spg.to_dict() or {}
+                if (
+                    linked_spg_data.get("lead_id") != inviter_uid
+                    and inviter_uid not in (linked_spg_data.get("member_ids") or [])
+                    and not is_admin_user(current_user)
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="You are not authorized to invite members to this linked SPG.",
+                    )
         member_uids = reg_data.get("member_uids") or [inviter_uid]
 
         # Check max team capacity
@@ -268,7 +286,42 @@ def get_target_invitations(
     status: Optional[str] = None,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Retrieve all invitations associated with a specific SPG or Event."""
+    """Retrieve invitations associated with a specific SPG or Event (authorized callers only)."""
+    user_uid = get_user_uid(current_user)
+    is_admin = is_admin_user(current_user)
+
+    authorized_full = is_admin
+    authorized_team_spg_ids: set[str] = set()
+    authorized_event_member = False
+
+    if not authorized_full:
+        spg_snap = db.collection(SPGS_COLLECTION).document(target_id).get()
+        if spg_snap.exists:
+            spg_d = spg_snap.to_dict() or {}
+            if spg_d.get("lead_id") == user_uid or user_uid in (spg_d.get("member_ids") or []):
+                authorized_full = True
+
+    if not authorized_full:
+        event_ref = db.collection(EVENTS_COLLECTION).document(target_id)
+        event_snap = event_ref.get()
+        if event_snap.exists:
+            regs_ref = event_ref.collection(REGISTRATIONS_SUBCOLLECTION)
+            own_regs = list(regs_ref.where("user_id", "==", user_uid).stream())
+            member_regs = list(regs_ref.where("member_uids", "array_contains", user_uid).stream())
+            all_caller_regs = own_regs + member_regs
+            if all_caller_regs:
+                authorized_event_member = True
+                for r in all_caller_regs:
+                    rd = r.to_dict() or {}
+                    if rd.get("spg_id"):
+                        authorized_team_spg_ids.add(rd["spg_id"])
+
+    if not authorized_full and not authorized_event_member:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to view invitations for this target.",
+        )
+
     results: Dict[str, Dict[str, Any]] = {}
     for field in ("target_id", "spg_id", "event_id"):
         try:
@@ -278,6 +331,14 @@ def get_target_invitations(
             for doc in q.stream():
                 d = doc.to_dict() or {}
                 d["id"] = doc.id
+                if not authorized_full:
+                    # Non-admin event participants only see invitations they sent, received, or for their own team SPG.
+                    if (
+                        d.get("inviter_uid") != user_uid
+                        and d.get("invitee_uid") != user_uid
+                        and (not d.get("spg_id") or d.get("spg_id") not in authorized_team_spg_ids)
+                    ):
+                        continue
                 results[doc.id] = d
         except Exception:
             pass
@@ -318,23 +379,11 @@ def accept_invitation(
 
     inv_type = inv_data.get("type")
     target_id = inv_data.get("target_id")
+    invitee_uid = inv_data.get("invitee_uid") or user_uid
     now = now_iso()
 
-    # 1. For SPGs: add to SPG member_ids
-    if inv_type == InvitationType.SPG.value or inv_data.get("spg_id"):
-        spg_doc_id = inv_data.get("spg_id") or target_id
-        spg_ref = db.collection(SPGS_COLLECTION).document(spg_doc_id)
-        spg_snap = spg_ref.get()
-        if spg_snap.exists:
-            spg_d = spg_snap.to_dict() or {}
-            current_members = set(spg_d.get("member_ids") or [])
-            current_members.add(user_uid)
-            spg_ref.update({
-                "member_ids": list(current_members),
-                "updated_at": now,
-            })
-
-    # 2. For Event Teams: add to registration.member_uids
+    # 1. For Event Teams: locate registration first so linked SPG membership can be verified against it
+    verified_event_spg_id: Optional[str] = None
     if inv_type in (InvitationType.EVENT_TEAM.value, InvitationType.EVENT_SPG.value):
         event_id = inv_data.get("event_id") or target_id
         event_ref = db.collection(EVENTS_COLLECTION).document(event_id)
@@ -358,9 +407,10 @@ def accept_invitation(
 
         if target_reg:
             reg_d = target_reg.to_dict() or {}
+            verified_event_spg_id = reg_d.get("spg_id")
             members = set(reg_d.get("member_uids") or [])
-            if user_uid not in members:
-                members.add(user_uid)
+            if invitee_uid not in members:
+                members.add(invitee_uid)
                 target_reg.reference.update({
                     "member_uids": list(members),
                     "updated_at": now,
@@ -372,6 +422,25 @@ def accept_invitation(
                     })
                 except Exception:
                     pass
+
+    # 2. For SPGs (or verified event-linked SPGs): add invitee to SPG member_ids
+    spg_doc_id: Optional[str] = None
+    if inv_type == InvitationType.SPG.value:
+        spg_doc_id = target_id
+    elif inv_data.get("spg_id") and verified_event_spg_id and inv_data.get("spg_id") == verified_event_spg_id:
+        spg_doc_id = verified_event_spg_id
+
+    if spg_doc_id:
+        spg_ref = db.collection(SPGS_COLLECTION).document(spg_doc_id)
+        spg_snap = spg_ref.get()
+        if spg_snap.exists:
+            spg_d = spg_snap.to_dict() or {}
+            current_members = set(spg_d.get("member_ids") or [])
+            current_members.add(invitee_uid)
+            spg_ref.update({
+                "member_ids": list(current_members),
+                "updated_at": now,
+            })
 
     # 3. Update invitation status
     inv_ref.update({

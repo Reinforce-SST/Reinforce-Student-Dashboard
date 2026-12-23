@@ -279,6 +279,73 @@ class InvitationsSystemTests(unittest.TestCase):
         self.assertNotIn(INVITEE["uid"], team_reg["member_uids"])
         self.assertIn(LEAD["uid"], team_reg["member_uids"])
 
+    def test_event_invitation_cannot_inject_arbitrary_spg(self):
+        """Client-supplied spg_id on EVENT_TEAM invite must not inject invitee into a victim SPG."""
+        victim_spg_id = "spg-victim-999"
+        self.db.collection("spgs").document(victim_spg_id).set({
+            "id": victim_spg_id,
+            "name": "Victim SPG",
+            "lead_id": STRANGER["uid"],
+            "member_ids": [STRANGER["uid"]],
+            "status": "active",
+        })
+        # Clear spg_id on LEAD's event registration
+        self.db.collection("events").document(self.event_id).collection("registrations").document(self.reg_id).update({
+            "spg_id": None,
+        })
+
+        req = CreateInvitationRequest(
+            type=InvitationType.EVENT_TEAM,
+            target_id=self.event_id,
+            spg_id=victim_spg_id,
+            invitee_uid=INVITEE["uid"],
+        )
+        inv = invitations.create_invitation(req, current_user=LEAD)
+        self.assertIsNone(inv.spg_id)
+
+        invitations.accept_invitation(inv.id, current_user=INVITEE)
+        victim_spg = self.db.collection("spgs").document(victim_spg_id).get().to_dict()
+        self.assertNotIn(INVITEE["uid"], victim_spg["member_ids"])
+
+    def test_target_invitations_blocks_unauthorized_stranger(self):
+        """Unrelated users must receive 403 when querying target invitations."""
+        from fastapi import HTTPException
+
+        with self.assertRaises(HTTPException) as ctx:
+            invitations.get_target_invitations(self.spg_id, current_user=STRANGER)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as ctx:
+            invitations.get_target_invitations(self.event_id, current_user=STRANGER)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_admin_accept_adds_invitee_not_admin(self):
+        """When an admin accepts an invitation on a student's behalf, the invitee (not admin) is added."""
+        admin_user = {"uid": "uid-admin", "email": "admin@sst.scaler.com", "admin": True}
+        req = CreateInvitationRequest(
+            type=InvitationType.EVENT_TEAM,
+            target_id=self.event_id,
+            invitee_uid=INVITEE["uid"],
+        )
+        inv = invitations.create_invitation(req, current_user=LEAD)
+
+        invitations.accept_invitation(inv.id, current_user=admin_user)
+
+        spg_doc = self.db.collection("spgs").document(self.spg_id).get().to_dict()
+        self.assertIn(INVITEE["uid"], spg_doc["member_ids"])
+        self.assertNotIn(admin_user["uid"], spg_doc["member_ids"])
+
+        reg_doc = (
+            self.db.collection("events")
+            .document(self.event_id)
+            .collection("registrations")
+            .document(self.reg_id)
+            .get()
+            .to_dict()
+        )
+        self.assertIn(INVITEE["uid"], reg_doc["member_uids"])
+        self.assertNotIn(admin_user["uid"], reg_doc["member_uids"])
+
 
 if __name__ == "__main__":
     unittest.main()
