@@ -483,6 +483,122 @@ class EventMatrixTests(unittest.TestCase):
             "Alpha Squad Pro",
         )
 
+    def test_public_matrix_blocks_member_mutations_and_export(self):
+        # Make matrix public
+        events.update_matrix_settings(
+            "event-matrix-1",
+            payload=MatrixSettingsUpdateRequest(matrix_is_public=True),
+            current_user=ADMIN,
+        )
+        col = events.create_matrix_column(
+            "event-matrix-1",
+            payload=CreateMatrixColumnRequest(title="Notes", column_type=MatrixColumnType.TEXT),
+            current_user=ADMIN,
+        )
+
+        # Regular member can read, but cannot mutate or export
+        with self.assertRaises(HTTPException) as ctx:
+            events.update_matrix_cell(
+                "event-matrix-1",
+                payload=UpdateMatrixCellRequest(user_id="uid-member", column_id=col.column_id, value="hacked"),
+                current_user=MEMBER,
+            )
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as ctx:
+            events.batch_update_matrix(
+                "event-matrix-1",
+                payload=BatchUpdateMatrixRequest(
+                    cells=[MatrixCellUpdateItem(user_id="uid-member", column_id=col.column_id, value="hacked")],
+                ),
+                current_user=MEMBER,
+            )
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as ctx:
+            events.assign_all_matrix_column(
+                "event-matrix-1",
+                column_id=col.column_id,
+                payload=AssignAllColumnRequest(value="hacked"),
+                current_user=MEMBER,
+            )
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as ctx:
+            events.update_matrix_attendance(
+                "event-matrix-1",
+                payload=MatrixAttendanceUpdateRequest(
+                    user_id="uid-member",
+                    status=RegistrationStatus.CHECKED_IN,
+                    award_points=True,
+                ),
+                current_user=MEMBER,
+            )
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as ctx:
+            events.export_comprehensive_event_data("event-matrix-1", current_user=MEMBER)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_volunteer_cannot_mint_merit_points_and_bounds_enforced(self):
+        pts_col = events.create_matrix_column(
+            "event-matrix-1",
+            payload=CreateMatrixColumnRequest(title="Bonus Points", column_type=MatrixColumnType.NUMBER),
+            current_user=ADMIN,
+        )
+        contrib_col = events.create_matrix_column(
+            "event-matrix-1",
+            payload=CreateMatrixColumnRequest(
+                title="Bounty",
+                column_type=MatrixColumnType.OBJECT,
+                object_schema_type=MatrixSchemaType.CONTRIBUTION_ASSIGNMENT,
+            ),
+            current_user=ADMIN,
+        )
+
+        # Volunteer blocked from editing merit-point columns
+        with self.assertRaises(HTTPException) as ctx:
+            events.update_matrix_cell(
+                "event-matrix-1",
+                payload=UpdateMatrixCellRequest(user_id="uid-member", column_id=pts_col.column_id, value=50),
+                current_user=VOLUNTEER,
+            )
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as ctx:
+            events.update_matrix_cell(
+                "event-matrix-1",
+                payload=UpdateMatrixCellRequest(
+                    user_id="uid-member",
+                    column_id=contrib_col.column_id,
+                    value={"schema_type": "contribution_assignment", "points": 50, "title": "Self award"},
+                ),
+                current_user=VOLUNTEER,
+            )
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        # Volunteer attendance check-in succeeds without minting contribution records
+        events.update_matrix_attendance(
+            "event-matrix-1",
+            payload=MatrixAttendanceUpdateRequest(
+                user_id="uid-member",
+                status=RegistrationStatus.CHECKED_IN,
+                award_points=True,
+            ),
+            current_user=VOLUNTEER,
+        )
+        contrib_docs = [k for k in self.db.store if k.startswith("contributions/")]
+        self.assertEqual(contrib_docs, [])
+
+        # Admin cannot exceed MAX_MATRIX_CONTRIBUTION_POINTS (1000)
+        with self.assertRaises(HTTPException) as ctx:
+            events.update_matrix_cell(
+                "event-matrix-1",
+                payload=UpdateMatrixCellRequest(user_id="uid-member", column_id=pts_col.column_id, value=50000),
+                current_user=ADMIN,
+            )
+        self.assertEqual(ctx.exception.status_code, 422)
+
 
 if __name__ == "__main__":
     unittest.main()

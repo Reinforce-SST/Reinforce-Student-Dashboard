@@ -11,10 +11,13 @@ import csv
 from datetime import datetime, timezone
 import hashlib
 import io
+import logging
 import secrets
 import time
 from typing import Any, Dict, List, Optional, Set
 import uuid
+
+logger = logging.getLogger(__name__)
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse
@@ -3837,7 +3840,7 @@ def _apply_matrix_attendance(
         }
         regs_ref.document(reg_id).set(new_reg)
 
-    if payload.award_points and payload.status == RegistrationStatus.CHECKED_IN:
+    if payload.award_points and payload.status == RegistrationStatus.CHECKED_IN and is_admin_user(current_user):
         reward_config = event_data.get("points_reward") or {}
         attendance_pts = reward_config.get("attendance_points", 0)
         track = reward_config.get("track", "general")
@@ -3863,14 +3866,69 @@ def _apply_matrix_attendance(
                 _sync_user_points(db, payload.user_id)
                 from app.api.v1.endpoints.users import invalidate_users_cache
                 invalidate_users_cache()
-            except ContributionError:
-                pass
+            except ContributionError as exc:
+                logger.warning("Matrix attendance award failed for event=%s user=%s: %s", event_id, payload.user_id, exc)
 
     return {
         "success": True,
         "user_id": payload.user_id,
         "status": payload.status.value,
     }
+
+
+MAX_MATRIX_CONTRIBUTION_POINTS = 1000
+
+
+def _is_merit_matrix_column(column_id: str, col: Dict[str, Any], val: Any = None) -> bool:
+    col_schema_type = col.get("object_schema_type")
+    is_contrib_col = (
+        col_schema_type == MatrixSchemaType.CONTRIBUTION_ASSIGNMENT.value
+        or (isinstance(val, dict) and val.get("schema_type") == MatrixSchemaType.CONTRIBUTION_ASSIGNMENT.value)
+        or column_id == "col_attendance_points"
+    )
+    is_numeric_pts_col = (
+        col.get("column_type") == MatrixColumnType.NUMBER.value
+        and "point" in (col.get("title") or "").lower()
+    )
+    return is_contrib_col or is_numeric_pts_col
+
+
+def _validate_merit_matrix_permission_and_bounds(
+    column_id: str,
+    col: Dict[str, Any],
+    val: Any,
+    current_user: Dict[str, Any],
+) -> None:
+    if not _is_merit_matrix_column(column_id, col, val):
+        return
+    if not is_admin_user(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admins can assign merit or contribution points in the event matrix.",
+        )
+    if val is None:
+        return
+    points_val: Optional[int] = None
+    if isinstance(val, dict):
+        raw_pts = val.get("points")
+        if raw_pts is not None:
+            try:
+                points_val = int(raw_pts)
+            except (ValueError, TypeError):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Contribution points must be an integer.",
+                )
+    else:
+        try:
+            points_val = int(float(val))
+        except (ValueError, TypeError):
+            points_val = 0
+    if points_val is not None and (points_val < 0 or points_val > MAX_MATRIX_CONTRIBUTION_POINTS):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Matrix contribution points must be between 0 and {MAX_MATRIX_CONTRIBUTION_POINTS}.",
+        )
 
 
 def _sync_matrix_contribution_award(
@@ -3922,6 +3980,9 @@ def _sync_matrix_contribution_award(
         except (ValueError, TypeError):
             points = 0
 
+    if points > MAX_MATRIX_CONTRIBUTION_POINTS:
+        points = MAX_MATRIX_CONTRIBUTION_POINTS
+
     if points <= 0 or val is None:
         try:
             snap = ref.get()
@@ -3931,8 +3992,8 @@ def _sync_matrix_contribution_award(
                 _sync_user_points(db, user_id)
                 from app.api.v1.endpoints.users import invalidate_users_cache
                 invalidate_users_cache()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to remove matrix contribution for event=%s user=%s col=%s: %s", event_id, user_id, column_id, exc)
         return
 
     track_enum = _contribution_track(track_str)
@@ -3980,8 +4041,8 @@ def _sync_matrix_contribution_award(
         _sync_user_points(db, user_id)
         from app.api.v1.endpoints.users import invalidate_users_cache
         invalidate_users_cache()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to sync matrix contribution for event=%s user=%s col=%s: %s", event_id, user_id, column_id, exc)
 
 
 @router.patch("/{id}/matrix/cell")
@@ -3995,7 +4056,7 @@ def update_matrix_cell(
     event_id = event_doc.id
     event_data = event_doc.to_dict() or {}
 
-    if not _check_matrix_access(event_data, current_user):
+    if not _check_matrix_access(event_data, current_user, require_edit=True):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to edit this event's matrix.",
@@ -4010,6 +4071,7 @@ def update_matrix_cell(
         )
 
     validated_val = _validate_cell_value(col, payload.value)
+    _validate_merit_matrix_permission_and_bounds(payload.column_id, col, validated_val, current_user)
 
     matrix_cells = event_data.get("matrix_cells") or {}
     user_cells = matrix_cells.setdefault(payload.user_id, {})
@@ -4023,16 +4085,17 @@ def update_matrix_cell(
     )
 
     admin_uid = get_user_uid(current_user)
-    _sync_matrix_contribution_award(
-        event_id=event_id,
-        event_title=event_data.get("title", "Event"),
-        event_track=event_data.get("points_reward", {}).get("track", "general"),
-        user_id=payload.user_id,
-        column_id=payload.column_id,
-        col=col,
-        val=validated_val,
-        admin_uid=admin_uid,
-    )
+    if is_admin_user(current_user):
+        _sync_matrix_contribution_award(
+            event_id=event_id,
+            event_title=event_data.get("title", "Event"),
+            event_track=event_data.get("points_reward", {}).get("track", "general"),
+            user_id=payload.user_id,
+            column_id=payload.column_id,
+            col=col,
+            val=validated_val,
+            admin_uid=admin_uid,
+        )
 
     return {
         "success": True,
@@ -4053,7 +4116,7 @@ def batch_update_matrix(
     event_id = event_doc.id
     event_data = event_doc.to_dict() or {}
 
-    if not _check_matrix_access(event_data, current_user):
+    if not _check_matrix_access(event_data, current_user, require_edit=True):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to edit this event's matrix.",
@@ -4062,29 +4125,37 @@ def batch_update_matrix(
     raw_columns: List[Dict[str, Any]] = event_data.get("matrix_columns") or []
     col_map = {c.get("column_id"): c for c in raw_columns}
 
-    matrix_cells = event_data.get("matrix_cells") or {}
-    updated_cells_count = 0
-    admin_uid = get_user_uid(current_user)
-
+    # Validate all cells and permissions before mutating state
+    validated_items: List[tuple[Any, Dict[str, Any], Any]] = []
     for cell in payload.cells:
         col = col_map.get(cell.column_id)
         if not col:
             continue
         validated_val = _validate_cell_value(col, cell.value)
+        _validate_merit_matrix_permission_and_bounds(cell.column_id, col, validated_val, current_user)
+        validated_items.append((cell, col, validated_val))
+
+    matrix_cells = event_data.get("matrix_cells") or {}
+    updated_cells_count = 0
+    admin_uid = get_user_uid(current_user)
+    caller_is_admin = is_admin_user(current_user)
+
+    for cell, col, validated_val in validated_items:
         user_cells = matrix_cells.setdefault(cell.user_id, {})
         user_cells[cell.column_id] = validated_val
         updated_cells_count += 1
 
-        _sync_matrix_contribution_award(
-            event_id=event_id,
-            event_title=event_data.get("title", "Event"),
-            event_track=event_data.get("points_reward", {}).get("track", "general"),
-            user_id=cell.user_id,
-            column_id=cell.column_id,
-            col=col,
-            val=validated_val,
-            admin_uid=admin_uid,
-        )
+        if caller_is_admin:
+            _sync_matrix_contribution_award(
+                event_id=event_id,
+                event_title=event_data.get("title", "Event"),
+                event_track=event_data.get("points_reward", {}).get("track", "general"),
+                user_id=cell.user_id,
+                column_id=cell.column_id,
+                col=col,
+                val=validated_val,
+                admin_uid=admin_uid,
+            )
 
     if updated_cells_count > 0:
         db.collection(EVENTS_COLLECTION).document(event_id).update(
@@ -4118,7 +4189,7 @@ def assign_all_matrix_column(
     event_id = event_doc.id
     event_data = event_doc.to_dict() or {}
 
-    if not _check_matrix_access(event_data, current_user):
+    if not _check_matrix_access(event_data, current_user, require_edit=True):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to edit this event's matrix.",
@@ -4133,6 +4204,7 @@ def assign_all_matrix_column(
         )
 
     validated_val = _validate_cell_value(col, payload.value)
+    _validate_merit_matrix_permission_and_bounds(column_id, col, validated_val, current_user)
 
     regs_ref = (
         db.collection(EVENTS_COLLECTION)
@@ -4152,21 +4224,23 @@ def assign_all_matrix_column(
                 attendee_uids.add(m_uid)
 
     admin_uid = get_user_uid(current_user)
+    caller_is_admin = is_admin_user(current_user)
     matrix_cells = event_data.get("matrix_cells") or {}
     for uid in attendee_uids:
         user_cells = matrix_cells.setdefault(uid, {})
         user_cells[column_id] = validated_val
 
-        _sync_matrix_contribution_award(
-            event_id=event_id,
-            event_title=event_data.get("title", "Event"),
-            event_track=event_data.get("points_reward", {}).get("track", "general"),
-            user_id=uid,
-            column_id=column_id,
-            col=col,
-            val=validated_val,
-            admin_uid=admin_uid,
-        )
+        if caller_is_admin:
+            _sync_matrix_contribution_award(
+                event_id=event_id,
+                event_title=event_data.get("title", "Event"),
+                event_track=event_data.get("points_reward", {}).get("track", "general"),
+                user_id=uid,
+                column_id=column_id,
+                col=col,
+                val=validated_val,
+                admin_uid=admin_uid,
+            )
 
     db.collection(EVENTS_COLLECTION).document(event_id).update(
         {
@@ -4194,7 +4268,7 @@ def update_matrix_attendance(
     event_id = event_doc.id
     event_data = event_doc.to_dict() or {}
 
-    if not _check_matrix_access(event_data, current_user):
+    if not _check_matrix_access(event_data, current_user, require_edit=True):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to edit this event's attendance.",
@@ -4741,7 +4815,7 @@ def export_comprehensive_event_data(
     event_id = event_doc.id
     event_data = event_doc.to_dict() or {}
 
-    if not _check_matrix_access(event_data, current_user):
+    if not _check_matrix_access(event_data, current_user, require_edit=True):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to export this event's operational data.",
