@@ -105,6 +105,8 @@ def award_spg_points(
         res = service.award_spg(
             db, spg_id=spg_id, award=award, admin_id=_admin_id(admin)
         )
+        for uid in getattr(res, "user_ids", []) or []:
+            service.sync_user_points(db, uid)
         from app.api.v1.endpoints.users import invalidate_users_cache
         invalidate_users_cache()
         return res
