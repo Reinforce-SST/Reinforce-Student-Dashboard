@@ -19,6 +19,10 @@ The Reinforce Club (SST) platform. Three surfaces, one codebase:
 The product specification is the PRD. **Do not assume a feature exists because
 the PRD describes it.** Check the code and deployment.
 
+For layered architecture maps, module boundaries, file-size guidelines, and shared
+utilities, read [`docs/README.md`](docs/README.md) → [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+and [`docs/CODING_STANDARDS.md`](docs/CODING_STANDARDS.md).
+
 ## Deployment topology
 
 This is the part that surprises people. Multiple deployments, two repositories,

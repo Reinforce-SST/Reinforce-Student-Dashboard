@@ -30,6 +30,11 @@ import type {
   SubmissionCustomField,
 } from "@/types/event-matrix";
 import styles from "./Admin.module.css";
+import {
+  DEFAULT_SUBMISSION_CONFIG,
+  buildIntakePresetField,
+  type IntakePresetKind,
+} from "./eventFormShared";
 
 export default function AdminEventEditPanel({
   token,
@@ -110,105 +115,13 @@ export default function AdminEventEditPanel({
   });
   const [timelineItems, setTimelineItems] = useState<TimelineItemSchema[]>([]);
   const [submissionConfig, setSubmissionConfig] = useState<SubmissionConfigSchema>({
-    enable_repo_url: true,
-    require_repo_url: true,
-    enable_slides_url: true,
-    require_slides_url: true,
-    enable_demo_url: true,
-    require_demo_url: true,
-    enable_paper_link: true,
-    require_paper_link: true,
-    enable_notes: true,
-    require_notes: false,
-    allow_problem_statement_selection: true,
-    require_problem_statement: false,
+    ...DEFAULT_SUBMISSION_CONFIG,
     custom_fields: [],
   });
 
-  // Quick preset adder for registration intake questions
-  const addIntakePreset = (preset: "mess" | "tshirt" | "github" | "hardware" | "problem" | "blank") => {
-    switch (preset) {
-      case "mess":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "mess_vendor",
-            label: "Mess Vendor Preference",
-            field_type: "select",
-            options: ["Subway", "Dominos", "Campus Mess", "Other"],
-            required: true,
-            applies_to: "individual",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "tshirt":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "tshirt_size",
-            label: "T-Shirt Size",
-            field_type: "select",
-            options: ["S", "M", "L", "XL", "XXL"],
-            required: true,
-            applies_to: "individual",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "github":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "github_profile",
-            label: "GitHub Profile / Portfolio URL",
-            field_type: "url",
-            required: false,
-            applies_to: "individual",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "hardware":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "hardware_requirements",
-            label: "Hardware / Kit Requirements",
-            field_type: "text",
-            required: false,
-            applies_to: "team",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "problem":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "problem_statement_id",
-            label: "Selected Problem Statement ID",
-            field_type: "text",
-            required: false,
-            applies_to: "team",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "blank":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: `custom_${Date.now().toString(36)}`,
-            label: "New Question",
-            field_type: "text",
-            required: false,
-            applies_to: "individual",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-    }
+  // Quick preset adder for registration intake questions (deduplicates field_id)
+  const addIntakePreset = (preset: IntakePresetKind) => {
+    setCustomFields((prev) => [...prev, buildIntakePresetField(preset, prev)]);
   };
 
   const [isSubmitting, setIsSubmitting] = useState(false);
