@@ -68,7 +68,7 @@ export default function MemberNotifications() {
           contributions.status === "fulfilled" ? contributions.value.items : [],
         ),
         events: upcomingEventNotices(events.status === "fulfilled" ? events.value.events : [], new Date()),
-        failures: [tickets, contributions, events].filter(result => result.status === "rejected").length,
+        failures: [tickets, contributions, events, invs].filter(result => result.status === "rejected").length,
       });
     };
     void load();
@@ -122,11 +122,11 @@ export default function MemberNotifications() {
     {open && <section className={styles.panel} id="member-notifications" aria-label="Notifications">
       <header className={styles.panelHeader}><div><span className={styles.eyebrow}>Your activity</span><h2>Notifications</h2></div><button type="button" className={styles.close} onClick={() => setOpen(false)} aria-label="Close notifications"><MemberIcon name="close" size={18} /></button></header>
       {!current ? <p className={styles.message} role="status">Loading updates…</p> : <>
-        {current.failures > 0 && <p className={styles.warning} role="alert">{current.failures === 3 ? "Updates could not load." : "Some updates could not load."} <button type="button" onClick={() => { setFeed(null); setAttempt(value => value + 1); }}>Retry</button></p>}
+        {current.failures > 0 && <p className={styles.warning} role="alert">{current.failures === 4 ? "Updates could not load." : "Some updates could not load."} <button type="button" onClick={() => { setFeed(null); setAttempt(value => value + 1); }}>Retry</button></p>}
         {current.invitations.length > 0 && <div className={styles.group}><h3>Pending Invitations</h3><NoticeList items={current.invitations} onNavigate={() => setOpen(false)} /></div>}
         {current.updates.length > 0 && <div className={styles.group}><h3>Ticket &amp; contribution updates</h3><NoticeList items={current.updates} onNavigate={() => setOpen(false)} /></div>}
         {current.events.length > 0 && <div className={styles.group}><h3>Coming up this week</h3><NoticeList items={current.events} onNavigate={() => setOpen(false)} /></div>}
-        {current.failures === 0 && current.updates.length === 0 && current.events.length === 0 && <p className={styles.message}>No updates yet. New ticket decisions, contribution reviews, and upcoming events will appear here.</p>}
+        {current.failures === 0 && current.invitations.length === 0 && current.updates.length === 0 && current.events.length === 0 && <p className={styles.message}>No updates yet. New ticket decisions, contribution reviews, and upcoming events will appear here.</p>}
       </>}
     </section>}
   </div>;

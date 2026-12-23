@@ -109,9 +109,9 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     signOut,
     async save(update) {
       const result = await api.updateProfile(token, update);
+      appCache.invalidateTags(["profile", "users", "leaderboard"]);
       appCache.set(`member:me:${identity}`, result, { tags: ["profile"], userScope: identity });
       writeProfileSnapshot(identity, result);
-      appCache.invalidateTags(["profile", "users", "leaderboard"]);
       setState(current => current?.identity === identity ? { identity, profile: result } : current);
     },
   };
