@@ -219,7 +219,7 @@ def _creator_uid(data: Dict[str, Any]) -> str:
     return str(creator or "")
 
 
-def _fetch_creator_profile(uid: str) -> Optional[CreatorProfile]:
+def _fetch_creator_profile(uid: str, *, include_email: bool = False) -> Optional[CreatorProfile]:
     if not uid:
         return None
     try:
@@ -252,7 +252,7 @@ def _fetch_creator_profile(uid: str) -> Optional[CreatorProfile]:
             full_name=name,
             display_name=u_data.get("display_name"),
             avatar_url=avatar,
-            email=u_data.get("email"),
+            email=u_data.get("email") if include_email else None,
             batch=str(u_data.get("batch_year") or u_data.get("batch") or ""),
             track=u_data.get("track"),
         )
@@ -700,8 +700,9 @@ def create_idea(
     current_user: dict = Depends(get_user_or_bot),
 ) -> IdeaDetail:
     """Submit an idea. Automatically verified if submitted by an admin, else queued for review."""
-    uid = payload.creator_uid or current_user["uid"]
-    # If submitted directly by a human admin or bot on behalf of an admin
+    can_override_creator = bool(current_user.get("is_bot") is True or is_admin_user(current_user))
+    uid = (payload.creator_uid if (can_override_creator and payload.creator_uid) else None) or current_user["uid"]
+    # If submitted directly by a human admin (without impersonating another creator)
     is_admin = is_admin_user(current_user) and not payload.creator_uid
     now = now_iso()
     idea_id = f"idea_{uuid.uuid4().hex[:8]}"

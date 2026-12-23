@@ -110,23 +110,49 @@ def _find_blog_doc(id_or_slug: str):
 # Blog Upload & Management Endpoints
 # ---------------------------------------------------------------------------
 
+MAX_BLOG_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MiB
+
+
 @router.post("/upload", summary="Upload a markdown file asset to storage")
 def upload_blog_markdown(
     file: UploadFile = File(...),
     user: dict = Depends(get_current_user),
 ):
-    if file.content_type not in ["text/markdown", "text/x-markdown", "application/octet-stream"]:
-        if not file.filename or not file.filename.endswith(".md"):
+    filename = (file.filename or "").strip()
+    is_md_name = filename.lower().endswith(".md")
+    if file.content_type not in ["text/markdown", "text/x-markdown"]:
+        if not is_md_name:
             raise HTTPException(status_code=400, detail="Only .md files are allowed.")
 
+    raw_bytes = file.file.read(MAX_BLOG_UPLOAD_BYTES + 1)
+    if len(raw_bytes) > MAX_BLOG_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Markdown file exceeds the 2 MB upload limit.",
+        )
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded markdown file is empty.")
+    try:
+        raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="Markdown file must be valid UTF-8 text.")
+
+    import io as _io
     safe_filename = f"{uuid.uuid4()}.md"
     destination_path = f"blogs/{user['uid']}/{safe_filename}"
 
-    public_url = upload_file_to_storage(
-        file_obj=file.file,
-        destination_path=destination_path,
-        content_type="text/markdown",
-    )
+    try:
+        public_url = upload_file_to_storage(
+            file_obj=_io.BytesIO(raw_bytes),
+            destination_path=destination_path,
+            content_type="text/markdown",
+            shareable=True,
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Failed to store uploaded markdown file.",
+        )
     return {"message": "Blog uploaded", "url": public_url}
 
 

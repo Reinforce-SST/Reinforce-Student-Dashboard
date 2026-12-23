@@ -1239,6 +1239,15 @@ def get_team_pool(
     event_id = event_doc.id
     event = _doc_to_event_document(event_doc)
 
+    if not is_admin_user(current_user) and event.status in {
+        EventStatus.DRAFT.value,
+        EventStatus.ARCHIVED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Event '{id}' not found",
+        )
+
     regs_ref = (
         db.collection(EVENTS_COLLECTION)
         .document(event_id)
@@ -1342,6 +1351,15 @@ def create_or_update_team(
     event_doc = _get_event_doc_or_404(id)
     event_id = event_doc.id
     event = _doc_to_event_document(event_doc)
+
+    if not is_admin_user(current_user) and event.status in {
+        EventStatus.DRAFT.value,
+        EventStatus.ARCHIVED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Event '{id}' not found",
+        )
 
     if event.participation.mode.value != "team":
         raise HTTPException(
@@ -1614,6 +1632,15 @@ def merge_team(
     event_id = event_doc.id
     event = _doc_to_event_document(event_doc)
 
+    if not is_admin_user(current_user) and event.status in {
+        EventStatus.DRAFT.value,
+        EventStatus.ARCHIVED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Event '{id}' not found",
+        )
+
     if event.team_settings and event.team_settings.lock_rosters_at:
         lock_dt = _parse_utc(str(event.team_settings.lock_rosters_at))
         if lock_dt <= datetime.now(timezone.utc) and not is_admin_user(current_user):
@@ -1785,6 +1812,15 @@ def leave_team(
     event_id = event_doc.id
     event = _doc_to_event_document(event_doc)
 
+    if not is_admin_user(current_user) and event.status in {
+        EventStatus.DRAFT.value,
+        EventStatus.ARCHIVED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Event '{id}' not found",
+        )
+
     if event.team_settings and event.team_settings.lock_rosters_at:
         lock_dt = _parse_utc(str(event.team_settings.lock_rosters_at))
         if lock_dt <= datetime.now(timezone.utc) and not is_admin_user(current_user):
@@ -1888,6 +1924,15 @@ def lock_team_roster(
     event_doc = _get_event_doc_or_404(id)
     event_id = event_doc.id
     event = _doc_to_event_document(event_doc)
+
+    if not is_admin_user(current_user) and event.status in {
+        EventStatus.DRAFT.value,
+        EventStatus.ARCHIVED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Event '{id}' not found",
+        )
 
     regs_ref = (
         db.collection(EVENTS_COLLECTION)
@@ -2000,6 +2045,15 @@ def unlock_team_roster(
     event_doc = _get_event_doc_or_404(id)
     event_id = event_doc.id
     event = _doc_to_event_document(event_doc)
+
+    if not is_admin_user(current_user) and event.status in {
+        EventStatus.DRAFT.value,
+        EventStatus.ARCHIVED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Event '{id}' not found",
+        )
 
     regs_ref = (
         db.collection(EVENTS_COLLECTION)
@@ -2325,6 +2379,11 @@ def event_spg_decision(
 
     reg_doc = lead_query[0]
     reg_data = reg_doc.to_dict() or {}
+    if not _active_registration(reg_data) and not is_admin_user(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only active team leaders can make SPG decisions.",
+        )
     spg_id = reg_data.get("spg_id")
 
     if not spg_id:
@@ -2332,6 +2391,22 @@ def event_spg_decision(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No event-specific SPG is linked to this registration",
         )
+
+    spg_snap = db.collection(SPGS_COLLECTION).document(spg_id).get()
+    if not spg_snap.exists:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Linked SPG not found",
+        )
+    spg_data = spg_snap.to_dict() or {}
+    if not is_admin_user(current_user):
+        is_spg_lead = spg_data.get("lead_id") == user_uid
+        is_reg_lead = reg_data.get("is_team_leader") is not False
+        if not (is_spg_lead and is_reg_lead):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the team leader can convert or disband this event SPG.",
+            )
 
     now_timestamp = now_iso()
     if payload.action == SPGDecisionAction.CONVERT_PERMANENT:
@@ -2555,6 +2630,18 @@ def list_event_registrations(
     """View list of registered attendees, teams, and waitlist for the event with resolved user profiles."""
     event_doc = _get_event_doc_or_404(id)
     event_id = event_doc.id
+    event_raw = event_doc.to_dict() or {}
+    viewer_is_admin = is_admin_user(current_user)
+    viewer_uid = get_user_uid(current_user)
+
+    if not viewer_is_admin and event_raw.get("status") in {
+        EventStatus.DRAFT.value,
+        EventStatus.ARCHIVED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Event '{id}' not found",
+        )
 
     regs = (
         db.collection(EVENTS_COLLECTION)
@@ -2625,20 +2712,38 @@ def list_event_registrations(
         elif t_id not in team_leaders and r_dict.get("member_uids"):
             team_leaders[t_id] = r_dict["member_uids"][0]
 
-    viewer_is_admin = is_admin_user(current_user)
     results: List[RegistrationDocument] = []
     for r_dict in raw_regs:
+        uid = r_dict.get("user_id") or ""
+        member_uids = r_dict.get("member_uids") or ([uid] if uid else [])
+        is_own_or_team = bool(viewer_uid and (uid == viewer_uid or viewer_uid in member_uids))
         if not viewer_is_admin:
             r_dict.pop("attendance_note", None)
             r_dict.pop("checked_in_by", None)
-        uid = r_dict.get("user_id") or ""
+            if not is_own_or_team:
+                r_dict.pop("invite_code", None)
+                r_dict.pop("pending_invites", None)
+                r_dict.pop("custom_responses", None)
+                r_dict.pop("team_custom_responses", None)
+                r_dict.pop("member_responses", None)
+                r_dict.pop("submission", None)
         t_id = r_dict.get("team_id") or (r_dict.get("team_name") and f"name_{r_dict['team_name'].strip().lower()}")
         if t_id and t_id in team_leaders:
             r_dict["is_team_leader"] = (uid == team_leaders[t_id])
-        r_dict["user_profile"] = user_profiles.get(uid)
+
+        def _safe_profile(p: Optional[Dict[str, Any]], target_uid: str) -> Optional[Dict[str, Any]]:
+            if not p:
+                return None
+            if viewer_is_admin or target_uid == viewer_uid:
+                return p
+            sanitized = dict(p)
+            sanitized["email"] = ""
+            return sanitized
+
+        r_dict["user_profile"] = _safe_profile(user_profiles.get(uid), uid)
         r_dict["member_profiles"] = [
-            user_profiles.get(m, {"id": m, "full_name": m})
-            for m in (r_dict.get("member_uids") or ([uid] if uid else []))
+            _safe_profile(user_profiles.get(m), m) or {"id": m, "full_name": m}
+            for m in member_uids
             if m
         ]
         results.append(RegistrationDocument.model_validate(r_dict))
@@ -2775,20 +2880,20 @@ def download_event_attendance_csv(
         registered_at = r.get("registered_at") or ""
 
         writer.writerow([
-            str(idx + 1),
-            lead_name,
-            email,
-            uid,
-            batch,
-            reg_type,
-            team_name,
-            teammates_str,
-            r.get("spg_id") or "",
-            st_label,
-            st_code,
-            note,
-            checked_in,
-            registered_at,
+            _sanitize_csv_cell(str(idx + 1)),
+            _sanitize_csv_cell(lead_name),
+            _sanitize_csv_cell(email),
+            _sanitize_csv_cell(uid),
+            _sanitize_csv_cell(batch),
+            _sanitize_csv_cell(reg_type),
+            _sanitize_csv_cell(team_name),
+            _sanitize_csv_cell(teammates_str),
+            _sanitize_csv_cell(r.get("spg_id") or ""),
+            _sanitize_csv_cell(st_label),
+            _sanitize_csv_cell(st_code),
+            _sanitize_csv_cell(note),
+            _sanitize_csv_cell(checked_in),
+            _sanitize_csv_cell(registered_at),
         ])
 
     csv_data = output.getvalue()

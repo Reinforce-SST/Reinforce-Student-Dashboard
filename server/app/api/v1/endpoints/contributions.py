@@ -360,13 +360,33 @@ def public_user_contributions(
         )
     except service.ContributionError as error:
         raise _handle(error) from None
+    caller_is_admin = user.get("admin") is True
+    caller_uid = user["uid"]
+    hidden_spg_ids: set[str] = set()
+    if not caller_is_admin:
+        spg_ids = {rec.spg_id for rec in items if rec.spg_id}
+        for spg_id in spg_ids:
+            try:
+                spg_snap = db.collection("spgs").document(spg_id).get()
+                if spg_snap.exists:
+                    spg_d = spg_snap.to_dict() or {}
+                    if spg_d.get("visibility") == "private":
+                        members = set(spg_d.get("member_ids") or [])
+                        if caller_uid != spg_d.get("lead_id") and caller_uid not in members:
+                            hidden_spg_ids.add(spg_id)
+            except Exception:
+                pass
+
+    public_items = []
+    for record in items:
+        dumped = record.model_dump(include=set(PublicContributionRecord.model_fields))
+        if dumped.get("spg_id") in hidden_spg_ids:
+            dumped["spg_id"] = None
+            dumped["spg_name"] = None
+        public_items.append(PublicContributionRecord.model_validate(dumped))
+
     return PublicContributionPage(
-        items=[
-            PublicContributionRecord.model_validate(
-                record.model_dump(include=set(PublicContributionRecord.model_fields))
-            )
-            for record in items
-        ],
+        items=public_items,
         next_cursor=next_cursor,
     )
 

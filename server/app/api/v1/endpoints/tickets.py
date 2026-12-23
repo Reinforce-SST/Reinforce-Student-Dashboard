@@ -303,26 +303,27 @@ def _verify_ticket_access(
 ) -> None:
     if is_admin:
         return
-    category = ticket_data.get("category") or TicketCategory.MISC.value
-    creator_uid = _extract_creator_uid(ticket_data)
-    identities = _identity_keys(current_user)
 
-    # Confidential reports are visible only to core admins and the creator.
-    if category in HIDDEN_CATEGORIES:
-        if not is_admin and creator_uid not in identities:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found."
-            )
-        return
-
-    # A legacy Discord ticket needs a proven reciprocal link. Resolving its
-    # creator ID through an old alias alone is not ownership proof.
+    # A legacy Discord ticket needs a proven reciprocal link — including confidential
+    # REPORT tickets. Resolving its creator ID through an old alias alone is not proof.
     if not ticket_data.get("created_by_uid"):
         raw_creator = ticket_data.get("created_by") or {}
         legacy_id = raw_creator.get("discord_id") if isinstance(raw_creator, dict) else None
         proven_id = linked_discord_id(db, current_user["uid"], current_user.get("email") or "")
         if not legacy_id or str(legacy_id) != proven_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found.")
+
+    category = ticket_data.get("category") or TicketCategory.MISC.value
+    creator_uid = _extract_creator_uid(ticket_data)
+    identities = _identity_keys(current_user)
+
+    # Confidential reports are visible only to core admins and the creator.
+    if category in HIDDEN_CATEGORIES:
+        if creator_uid not in identities:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found."
+            )
+        return
 
     # Regular tickets can be read by owner or admins
     if not is_admin and creator_uid not in identities:
