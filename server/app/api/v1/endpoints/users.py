@@ -519,10 +519,31 @@ def verify_discord(
 
 @router.post("/unlink-discord", summary="Unlink Discord account")
 def unlink_discord(current_user: dict = Depends(get_current_user)):
-    """Unlink Discord ID from the current member profile."""
+    """Unlink Discord ID from the current member profile and revoke Discord roles via YUVI."""
     uid = current_user["uid"]
+    existing_doc = db.collection(USERS_COLLECTION).document(uid).get().to_dict() or {}
+    old_discord_id = str(existing_doc.get("discord_id") or "")
+
     updated_doc = firestore.transactional(unlink_member)(db.transaction(), db, current_user)
     invalidate_users_cache()
+
+    if old_discord_id.isdigit() and settings.yuvi_bot_url and settings.bot_internal_secret:
+        try:
+            bot_url = settings.bot_endpoint("/internal/unlink-discord")
+            req = urllib.request.Request(
+                bot_url,
+                data=json.dumps({"discord_id": old_discord_id}).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Internal-Secret": settings.bot_internal_secret,
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0):
+                pass
+        except Exception as exc:
+            logger.warning("Failed to notify YUVI to revoke Discord roles for uid=%s: %s", uid, type(exc).__name__)
+
     return {
         "success": True,
         "message": "Discord account successfully unlinked.",
