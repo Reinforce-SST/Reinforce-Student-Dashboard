@@ -109,7 +109,9 @@ export default function EventMatrixClient({ eventId }: { eventId: string }) {
   useEffect(() => {
     loadMatrix();
     if (token) {
-      loadRegistrations();
+      if (data?.is_admin) {
+        loadRegistrations();
+      }
       api
         .getEvent(eventId, token)
         .then((ev) => {
@@ -119,7 +121,7 @@ export default function EventMatrixClient({ eventId }: { eventId: string }) {
         })
         .catch(() => {});
     }
-  }, [loadMatrix, loadRegistrations, eventId, token]);
+  }, [loadMatrix, loadRegistrations, eventId, token, data?.is_admin]);
 
   // Read URL query parameter for ?tab=submissions
   useEffect(() => {
@@ -174,17 +176,19 @@ export default function EventMatrixClient({ eventId }: { eventId: string }) {
 
   // Batch Save all staged changes
   const handleSaveChanges = async () => {
-    if (!token || !data) return;
-    const totalCount = stagedCells.size + stagedAttendance.size;
+    if (!token || !data || savingBatch) return;
+    const submittedCells = new Map(stagedCells);
+    const submittedAttendance = new Map(stagedAttendance);
+    const totalCount = submittedCells.size + submittedAttendance.size;
     if (totalCount === 0) return;
 
     setSavingBatch(true);
     try {
-      const cellsPayload = Array.from(stagedCells.entries()).map(([k, v]) => {
+      const cellsPayload = Array.from(submittedCells.entries()).map(([k, v]) => {
         const [user_id, column_id] = k.split(":");
         return { user_id, column_id, value: v };
       });
-      const attendancePayload = Array.from(stagedAttendance.entries()).map(
+      const attendancePayload = Array.from(submittedAttendance.entries()).map(
         ([user_id, status]) => ({
           user_id,
           status,
@@ -203,14 +207,14 @@ export default function EventMatrixClient({ eventId }: { eventId: string }) {
           ...prev,
           rows: prev.rows.map((row) => {
             const nextCells = { ...row.cells };
-            for (const [k, v] of stagedCells.entries()) {
+            for (const [k, v] of submittedCells.entries()) {
               const [uId, colId] = k.split(":");
               if (uId === row.user_id) {
                 nextCells[colId] = v;
               }
             }
             const nextAttendance =
-              stagedAttendance.get(row.user_id) ?? row.attendance;
+              submittedAttendance.get(row.user_id) ?? row.attendance;
             return {
               ...row,
               cells: nextCells,
@@ -221,7 +225,21 @@ export default function EventMatrixClient({ eventId }: { eventId: string }) {
         };
       });
 
-      handleDiscardChanges();
+      // Remove only the exact entries that were submitted (preserving edits staged while in-flight)
+      setStagedCells((prev) => {
+        const next = new Map(prev);
+        for (const [k, v] of submittedCells.entries()) {
+          if (next.get(k) === v) next.delete(k);
+        }
+        return next;
+      });
+      setStagedAttendance((prev) => {
+        const next = new Map(prev);
+        for (const [k, v] of submittedAttendance.entries()) {
+          if (next.get(k) === v) next.delete(k);
+        }
+        return next;
+      });
       showToastNotice(`Saved ${totalCount} matrix change(s) successfully!`);
     } catch (err) {
       console.error("Batch save error", err);

@@ -65,14 +65,22 @@ def _reports_of(db: Any, spg_id: str):
     return db.collection(REPORTS_COLLECTION).where("spg_id", "==", spg_id)
 
 
-def next_sequence_number(db: Any, spg_id: str) -> int:
+def next_sequence_number(db: Any, spg_id: str, transaction: Any = None) -> int:
     """One past the highest sequence this SPG has used.
 
     Numbers are never reused and never renumbered, so a rejected or superseded
     report keeps the position it was filed in.
     """
     highest = 0
-    for snapshot in _reports_of(db, spg_id).stream():
+    query = _reports_of(db, spg_id)
+    if transaction is not None:
+        try:
+            snapshots = query.stream(transaction=transaction)
+        except TypeError:
+            snapshots = query.stream()
+    else:
+        snapshots = query.stream()
+    for snapshot in snapshots:
         value = (snapshot.to_dict() or {}).get("sequence_number")
         if isinstance(value, int) and value > highest:
             highest = value
@@ -95,7 +103,7 @@ def _persist(
 
     def work(transaction: Any) -> SPGReportRecord:
         record = SPGReportRecord(
-            sequence_number=next_sequence_number(db, record_fields["spg_id"]),
+            sequence_number=next_sequence_number(db, record_fields["spg_id"], transaction=transaction),
             status=SPGReportStatus.PENDING,
             **record_fields,
         )

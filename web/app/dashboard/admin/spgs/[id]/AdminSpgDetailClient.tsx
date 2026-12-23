@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import MemberIcon from "@/components/dashboard/MemberIcon";
+import { safeUrl } from "@/lib/url";
 import { useConfirmDialog } from "@/components/dashboard/useConfirmDialog";
 import { useMember } from "@/lib/useMember";
 import { api } from "@/lib/api";
@@ -660,10 +661,10 @@ export default function AdminSpgDetailClient({ spgId }: { spgId: string }) {
                       )}
 
                       {/* PDF Report Direct Link */}
-                      {report.report_format === "pdf" && report.pdf_url && (
+                      {report.report_format === "pdf" && safeUrl(report.pdf_url) && (
                         <div style={{ marginTop: "10px" }}>
                           <a
-                            href={report.pdf_url}
+                            href={safeUrl(report.pdf_url)!}
                             target="_blank"
                             rel="noreferrer"
                             className={styles.pdfDownloadLink}
@@ -873,7 +874,7 @@ export default function AdminSpgDetailClient({ spgId }: { spgId: string }) {
           </div>
 
           {/* Proposal Document Link if Project SPG */}
-          {spg.proposition_document_url && (
+          {safeUrl(spg.proposition_document_url) && (
             <div className={styles.sectionCard}>
               <h2 className={styles.sectionTitle}>
                 <MemberIcon name="articles" size={16} />
@@ -883,7 +884,7 @@ export default function AdminSpgDetailClient({ spgId }: { spgId: string }) {
                 Original project proposal uploaded during SPG registration ticket.
               </p>
               <a
-                href={spg.proposition_document_url}
+                href={safeUrl(spg.proposition_document_url)!}
                 target="_blank"
                 rel="noreferrer"
                 className={styles.pdfDownloadLink}

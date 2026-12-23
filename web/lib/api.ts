@@ -123,9 +123,49 @@ export function formatApiErrorMessage(message: string): string {
 /** Nothing should hang the UI forever. Render cold starts are slow but finite. */
 const TIMEOUT_MS = 20_000;
 
+async function parseJsonOrEmpty<T>(res: Response): Promise<T> {
+  if (res.status === 204 || res.status === 205) {
+    return undefined as T;
+  }
+  if (typeof res.text === "function") {
+    const text = await res.text();
+    if (!text) {
+      return undefined as T;
+    }
+    return JSON.parse(text) as T;
+  }
+  return res.json() as Promise<T>;
+}
+
+function combineSignals(timeoutSignal: AbortSignal, callerSignal?: AbortSignal | null): { signal: AbortSignal; cleanup: () => void } {
+  if (!callerSignal) {
+    return { signal: timeoutSignal, cleanup: () => {} };
+  }
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
+    return { signal: AbortSignal.any([timeoutSignal, callerSignal]), cleanup: () => {} };
+  }
+  const merged = new AbortController();
+  const onAbort = () => merged.abort();
+  if (timeoutSignal.aborted || callerSignal.aborted) {
+    merged.abort();
+  } else {
+    timeoutSignal.addEventListener("abort", onAbort, { once: true });
+    callerSignal.addEventListener("abort", onAbort, { once: true });
+  }
+  return {
+    signal: merged.signal,
+    cleanup: () => {
+      timeoutSignal.removeEventListener("abort", onAbort);
+      callerSignal.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
 async function request<T>(path: string, token?: string | null, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const callerSignal = init?.signal;
+  const { signal, cleanup } = combineSignals(controller.signal, callerSignal);
 
   let res: Response;
   try {
@@ -137,29 +177,34 @@ async function request<T>(path: string, token?: string | null, init?: RequestIni
         ...init?.headers,
       },
       cache: "no-store",
-      signal: controller.signal,
+      signal,
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
+      if (callerSignal?.aborted) {
+        throw err;
+      }
       throw new ApiError("The club server took too long to respond. Try again.", 504);
     }
     throw err;
   } finally {
     clearTimeout(timer);
+    cleanup();
   }
 
   if (!res.ok) {
     // If the token expired (401), automatically force-refresh it via Firebase and retry the request once
-    if (res.status === 401 && typeof window !== "undefined") {
+    if (res.status === 401 && typeof window !== "undefined" && !callerSignal?.aborted) {
       try {
         const { getFirebaseAuth, isFirebaseConfigured } = await import("./firebase");
         if (isFirebaseConfigured) {
           const auth = getFirebaseAuth();
           if (auth.currentUser) {
             const freshToken = await auth.currentUser.getIdToken(true);
-            if (freshToken) {
+            if (freshToken && !callerSignal?.aborted) {
               const retryController = new AbortController();
               const retryTimer = setTimeout(() => retryController.abort(), TIMEOUT_MS);
+              const retryCombined = combineSignals(retryController.signal, callerSignal);
               try {
                 const retryRes = await fetch(`${BASE}${path}`, {
                   ...init,
@@ -169,19 +214,24 @@ async function request<T>(path: string, token?: string | null, init?: RequestIni
                     ...init?.headers,
                   },
                   cache: "no-store",
-                  signal: retryController.signal,
+                  signal: retryCombined.signal,
                 });
                 if (retryRes.ok) {
-                  return retryRes.json() as Promise<T>;
+                  return parseJsonOrEmpty<T>(retryRes);
                 }
                 res = retryRes;
               } finally {
                 clearTimeout(retryTimer);
+                retryCombined.cleanup();
               }
             }
           }
         }
-      } catch {
+      } catch (retryErr) {
+        if (retryErr instanceof DOMException && retryErr.name === "AbortError") {
+          if (callerSignal?.aborted) throw retryErr;
+          throw new ApiError("The club server took too long to respond. Try again.", 504);
+        }
         // Fall through to error reporting
       }
     }
@@ -202,7 +252,7 @@ async function request<T>(path: string, token?: string | null, init?: RequestIni
     throw new ApiError(detail, res.status);
   }
 
-  return res.json() as Promise<T>;
+  return parseJsonOrEmpty<T>(res);
 }
 
 /* ------------------------------------------------------------------ types */
@@ -2327,7 +2377,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    appCache.invalidateTags(["invitations", "spg", "events", "dashboard"]);
+    appCache.invalidateTags(["invitations", "spgs", "events", "dashboard"]);
     return res;
   },
 
@@ -2336,7 +2386,7 @@ export const api = {
     const res = await request<InvitationItem>(`/invitations/${encodeURIComponent(id)}/accept`, token, {
       method: "POST",
     });
-    appCache.invalidateTags(["invitations", "spg", "events", "dashboard"]);
+    appCache.invalidateTags(["invitations", "spgs", "events", "dashboard"]);
     return res;
   },
 
@@ -2345,7 +2395,7 @@ export const api = {
     const res = await request<InvitationItem>(`/invitations/${encodeURIComponent(id)}/decline`, token, {
       method: "POST",
     });
-    appCache.invalidateTags(["invitations", "spg", "events", "dashboard"]);
+    appCache.invalidateTags(["invitations", "spgs", "events", "dashboard"]);
     return res;
   },
 
@@ -2354,7 +2404,7 @@ export const api = {
     const res = await request<{ status: string; id: string }>(`/invitations/${encodeURIComponent(id)}`, token, {
       method: "DELETE",
     });
-    appCache.invalidateTags(["invitations", "spg", "events", "dashboard"]);
+    appCache.invalidateTags(["invitations", "spgs", "events", "dashboard"]);
     return res;
   },
 };

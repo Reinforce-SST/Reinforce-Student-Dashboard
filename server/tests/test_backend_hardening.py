@@ -353,6 +353,27 @@ class BackendHardeningTests(unittest.TestCase):
         for field, value in edits.items():
             self.assertEqual(stored[field], value, f"{field} not persisted on the idea")
 
+    def test_internal_bot_secret_does_not_grant_global_admin_and_handles_non_ascii(self):
+        from fastapi import HTTPException
+        from app.api import security as sec
+
+        fake_settings = type("S", (), {"bot_internal_secret": "top-secret-123"})()
+        with patch.object(sec, "get_settings", return_value=fake_settings):
+            bot_user = sec.get_current_user(cred=None, x_internal_secret="top-secret-123")
+            self.assertTrue(bot_user["is_bot"])
+            self.assertFalse(bot_user["admin"])
+            with self.assertRaises(HTTPException) as ctx:
+                sec.require_admin(bot_user)
+            self.assertEqual(ctx.exception.status_code, 403)
+
+            # Non-ASCII header must return 401, never raise TypeError (500)
+            with self.assertRaises(HTTPException) as ctx2:
+                sec.get_current_user(cred=None, x_internal_secret="sécret-non-ascii")
+            self.assertEqual(ctx2.exception.status_code, 401)
+            with self.assertRaises(HTTPException) as ctx3:
+                sec.verify_internal_bot_secret(x_internal_secret="sécret-non-ascii")
+            self.assertEqual(ctx3.exception.status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

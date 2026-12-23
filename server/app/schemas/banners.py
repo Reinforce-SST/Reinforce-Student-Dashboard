@@ -13,8 +13,9 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    field_validator,
 )
-from app.schemas.common import TitleStr
+from app.schemas.common import TitleStr, validate_http_url
 
 UtcDatetime = Annotated[
     AwareDatetime,
@@ -40,24 +41,44 @@ class BannerCreate(BaseModel):
     model_config = ConfigDict(extra="ignore")
     title: TitleStr
     description: str = Field(..., max_length=2000)
-    banner_url: Optional[str] = None
+    banner_url: Optional[str] = Field(None, max_length=2048)
     banner_badge_text: Optional[str] = Field(None, max_length=50)
     banner_cta_text: Optional[str] = Field(None, max_length=50)
-    banner_cta_url: Optional[str] = None
+    banner_cta_url: Optional[str] = Field(None, max_length=2048)
     schedule: BannerSchedule
     status: BannerStatus = BannerStatus.PUBLISHED
+
+    @field_validator("banner_url")
+    @classmethod
+    def check_banner_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_http_url(v, allow_relative=True)
+
+    @field_validator("banner_cta_url")
+    @classmethod
+    def check_banner_cta_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_http_url(v, allow_relative=True)
 
 
 class BannerUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
     title: Optional[TitleStr] = None
     description: Optional[str] = Field(None, max_length=2000)
-    banner_url: Optional[str] = None
+    banner_url: Optional[str] = Field(None, max_length=2048)
     banner_badge_text: Optional[str] = Field(None, max_length=50)
     banner_cta_text: Optional[str] = Field(None, max_length=50)
-    banner_cta_url: Optional[str] = None
+    banner_cta_url: Optional[str] = Field(None, max_length=2048)
     schedule: Optional[BannerSchedule] = None
     status: Optional[BannerStatus] = None
+
+    @field_validator("banner_url")
+    @classmethod
+    def check_banner_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_http_url(v, allow_relative=True)
+
+    @field_validator("banner_cta_url")
+    @classmethod
+    def check_banner_cta_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_http_url(v, allow_relative=True)
 
 
 class BannerDocument(BaseModel):

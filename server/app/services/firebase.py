@@ -8,6 +8,7 @@ Firestore or Storage initialises the one shared app.
 resolve through the same lazy path.
 """
 
+import threading
 import urllib.parse
 import uuid
 from pathlib import Path
@@ -18,17 +19,22 @@ from firebase_admin import credentials, firestore, storage
 from app.services.config import get_settings
 
 _app = None
+_app_lock = threading.Lock()
 
 
 def _resolve_credentials_path(path_str: str) -> str:
     cleaned = (path_str or "").strip().strip("'\"").strip()
-    candidate = Path(cleaned)
-    if candidate.is_file():
-        return str(candidate)
-
     server_dir = Path(__file__).resolve().parent.parent.parent
-    if (server_dir / cleaned).is_file():
-        return str(server_dir / cleaned)
+    if cleaned:
+        candidate = Path(cleaned)
+        if candidate.is_file():
+            return str(candidate)
+        if (server_dir / cleaned).is_file():
+            return str(server_dir / cleaned)
+        # Fail closed when an explicit non-default credentials path is configured but missing
+        if cleaned not in ("serviceAccountKey.json", "firebase_credentials.json"):
+            raise FileNotFoundError(f"Configured Firebase credentials file not found: {cleaned}")
+
     if (server_dir / "serviceAccountKey.json").is_file():
         return str(server_dir / "serviceAccountKey.json")
     if (server_dir / "firebase_credentials.json").is_file():
@@ -37,21 +43,28 @@ def _resolve_credentials_path(path_str: str) -> str:
 
 
 def ensure_app():
-    """Initialise the Firebase Admin app once, and return it."""
+    """Initialise the Firebase Admin app once (thread-safe), and return it."""
     global _app
-    if _app is None:
+    if _app is not None:
+        return _app
+    with _app_lock:
+        if _app is not None:
+            return _app
         try:
             _app = firebase_admin.get_app()
-        except Exception:
+        except ValueError:
+            settings = get_settings()
+            cred_path = _resolve_credentials_path(settings.firebase_credentials_path)
+            cred = credentials.Certificate(cred_path)
             try:
-                settings = get_settings()
-                cred_path = _resolve_credentials_path(settings.firebase_credentials_path)
-                cred = credentials.Certificate(cred_path)
                 _app = firebase_admin.initialize_app(
                     cred, {"storageBucket": settings.firebase_storage_bucket}
                 )
-            except ValueError:
-                _app = firebase_admin.get_app()
+            except ValueError as exc:
+                if "already exists" in str(exc).lower():
+                    _app = firebase_admin.get_app()
+                else:
+                    raise
     return _app
 
 
