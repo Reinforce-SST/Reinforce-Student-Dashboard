@@ -34,7 +34,7 @@ npm run e2e
 
 The backend test suite runs 41 test files against in-memory Firestore fakes (`NestedFirestore` and `FirestoreFake`) with 0 external network dependencies.
 
-### A. Events & Hackathons (`app/api/v1/endpoints/events.py`)
+### A. Events & Hackathons (`app/api/v1/endpoints/events/`)
 | Test File | Focus & Scenarios Verified |
 | :--- | :--- |
 | **`test_event_squad_operations.py`** | Roster early locking (`POST /events/{id}/team/lock`), automatic SPG minting upon lock, leader-only permissions, min team size enforcement, leaving prevention while roster is locked, roster unlocking (`POST /events/{id}/team/unlock`), deadline enforcement with admin override, admin squad roster override (`PATCH /teams/{id}/roster`), team pool solo query (`GET /events/{id}/team-pool`), idea attachment sync across teammates, and SPG 2-way sync with capacity limits. |
