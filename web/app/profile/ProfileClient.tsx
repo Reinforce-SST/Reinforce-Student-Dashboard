@@ -143,7 +143,7 @@ function ProfileClientContent() {
   const activeProfile = useMemo(() => {
     const base = isOwner ? loggedInProfile : fetchedProfile;
     if (!base) return null;
-    return { ...base, ...profileOverrides };
+    return isOwner ? { ...base, ...profileOverrides } : base;
   }, [isOwner, loggedInProfile, fetchedProfile, profileOverrides]);
 
   const [profileLoading, setProfileLoading] = useState(() => (!isOwner && Boolean(queryId) && !cachedUser));
@@ -156,6 +156,7 @@ function ProfileClientContent() {
   const [liveContributions, setLiveContributions] = useState<PublicContributionRecord[]>(() => cachedContribs?.data || []);
   const [contributionsLoading, setContributionsLoading] = useState(() => !cachedContribs);
   const [contributionsError, setContributionsError] = useState(false);
+  const contribRequestIdRef = useRef(0);
 
   // Collapsible Activity & Category Hierarchy Guide toggle
   const [isGuideOpen, setIsGuideOpen] = useState(false);
@@ -200,13 +201,14 @@ function ProfileClientContent() {
     };
   }, [isOwner, queryId, token]);
 
-  // Fetch Live Contributions from API
+  // Fetch Live Contributions from API (walking all cursor pages with cancellation safety)
   const fetchContributions = useCallback(async () => {
     if (!token) return;
     const targetQueryId = queryId;
     if (!isOwner && !targetQueryId) return;
 
-    const cacheKey = isOwner ? "contribs:my:100" : `contribs:public:${targetQueryId}:100`;
+    const reqId = ++contribRequestIdRef.current;
+    const cacheKey = isOwner ? "contribs:my:all" : `contribs:public:${targetQueryId}:all`;
 
     const hasCached = Boolean(appCache.get(cacheKey));
     if (!hasCached) {
@@ -218,27 +220,42 @@ function ProfileClientContent() {
       const items = await appCache.fetch(
         cacheKey,
         async () => {
-          if (isOwner) {
-            const res = await api.getMyContributions(token, 100);
-            return (res?.items || []).filter((item) => item.status === "approved");
-          } else if (targetQueryId) {
-            const res = await api.getPublicUserContributions(token, targetQueryId, 100);
-            return res?.items || [];
-          }
-          return [];
+          const all: PublicContributionRecord[] = [];
+          let cursor: string | null = null;
+          let guard = 0;
+          do {
+            if (isOwner) {
+              const res: { items?: (PublicContributionRecord & { status?: string })[]; next_cursor?: string | null } =
+                await api.getMyContributions<PublicContributionRecord & { status?: string }>(token, 100, cursor || undefined);
+              all.push(...(res?.items || []).filter((item) => item.status === "approved"));
+              cursor = res?.next_cursor || null;
+            } else if (targetQueryId) {
+              const res: { items?: PublicContributionRecord[]; next_cursor?: string | null } =
+                await api.getPublicUserContributions(token, targetQueryId, 100, cursor || undefined);
+              all.push(...(res?.items || []));
+              cursor = res?.next_cursor || null;
+            } else {
+              break;
+            }
+            guard += 1;
+          } while (cursor && guard < 25);
+          return all;
         },
         { ttl: 2 * 60 * 1000, tags: ["contributions", "profile"] }
       );
+      if (contribRequestIdRef.current !== reqId) return;
       setLiveContributions(items);
     } catch {
+      if (contribRequestIdRef.current !== reqId) return;
       if (!hasCached) setContributionsError(true);
     } finally {
-      setContributionsLoading(false);
+      if (contribRequestIdRef.current === reqId) setContributionsLoading(false);
     }
   }, [token, isOwner, queryId]);
 
   useEffect(() => {
-    fetchContributions();
+    void fetchContributions();
+    return () => { contribRequestIdRef.current += 1; };
   }, [fetchContributions]);
 
   // Active contributions strictly backed by live ledger
