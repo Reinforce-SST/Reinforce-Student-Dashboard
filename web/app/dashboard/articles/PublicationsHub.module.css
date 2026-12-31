@@ -1,0 +1,98 @@
+.page {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 960px;
+}
+
+.header h1 {
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: #FFFFFF;
+  margin-bottom: 0.35rem;
+}
+
+.header p {
+  color: #A1A1AA;
+  font-size: 0.94rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.15rem;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1.4rem;
+  border-radius: 14px;
+  border: 1px solid #31343A;
+  background: #1A1A1D;
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.card:hover {
+  border-color: rgba(229, 183, 49, 0.5);
+  transform: translateY(-2px);
+}
+
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #E5B731;
+}
+
+.card h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.card p {
+  color: #B5B5B0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  flex: 1;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding-top: 0.5rem;
+}
+
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.52rem 0.95rem;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.primary {
+  background: #E5B731;
+  color: #0B0A07;
+}
+
+.primary:hover {
+  background: #F5CB4A;
+}
+
+.secondary {
+  border: 1px solid #31343A;
+  background: #212124;
+  color: #FFFFFF;
+}
+
+.secondary:hover {
+  border-color: rgba(229, 183, 49, 0.45);
+  color: #E5B731;
+}
