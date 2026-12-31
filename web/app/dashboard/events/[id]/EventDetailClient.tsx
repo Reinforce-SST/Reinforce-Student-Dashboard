@@ -921,6 +921,16 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
             )}
 
             <div className={styles.heroActionRow}>
+              {event.quiz_id ? (
+                <Link
+                  href={`/dashboard/quizzes/${event.quiz_id}`}
+                  className={styles.rsvpButton}
+                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
+                >
+                  <MemberIcon name="help-circle" size={16} />
+                  <span>Open Weekly Quiz</span>
+                </Link>
+              ) : (
               <button
                 type="button"
                 className={isRegistered ? styles.joinedButton : styles.rsvpButton}
@@ -947,6 +957,7 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                   </>
                 )}
               </button>
+              )}
 
               {/* Registration Count & Status Beside the RSVP Button */}
               <div className={styles.regStatusPill}>
