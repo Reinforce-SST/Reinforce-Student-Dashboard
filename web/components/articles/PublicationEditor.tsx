@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signInWithPopup } from "firebase/auth";
@@ -12,15 +12,22 @@ import {
   publicationsApi,
   type ArticleKind,
   type BlogStatus,
+  type ExternalLink,
   type PaperCategory,
   type PublicationSummary,
 } from "@/lib/publications";
+import {
+  CloseIcon,
+  detectPlatform,
+  LINK_PRESETS,
+  PlatformIcon,
+} from "./PlatformIcons";
 import RichArticleRenderer from "./RichArticleRenderer";
 import styles from "./PublicationEditor.module.css";
 
-const DRAFT_STORAGE_KEY = "reinforce:publications:draft:v1";
+const DRAFT_STORAGE_KEY = "reinforce:publications:draft:v2";
 
-const INTERACTIVE_TEMPLATE = `\n\`\`\`html-embed\n<!-- height: 320; caption: Interactive visualizer -->\n<div style="display:grid;gap:10px;max-width:460px;margin:0 auto;">\n  <label style="display:flex;justify-content:space-between;font-size:13px;">\n    <span>Temperature (T)</span>\n    <strong id="t-val">1.0</strong>\n  </label>\n  <input id="temp" type="range" min="0.2" max="2.5" step="0.1" value="1.0" />\n  <div id="bars" style="display:grid;gap:8px;margin-top:6px;"></div>\n</div>\n<script>\n  const logits = [2.4, 1.3, 0.4, -0.5];\n  const labels = ["Transformer", "CNN", "RNN", "MLP"];\n  const slider = document.getElementById("temp");\n  const tVal = document.getElementById("t-val");\n  const bars = document.getElementById("bars");\n  function render() {\n    const T = parseFloat(slider.value);\n    tVal.textContent = T.toFixed(1);\n    const exps = logits.map(z => Math.exp(z / T));\n    const sum = exps.reduce((a, b) => a + b, 0);\n    bars.innerHTML = exps.map((e, i) => {\n      const p = (e / sum) * 100;\n      return \`<div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;"><span>\${labels[i]}</span><span>\${p.toFixed(1)}%</span></div><div style="height:10px;background:#262626;border-radius:999px;overflow:hidden;"><div style="width:\${p}%;height:100%;background:#e5b731;"></div></div></div>\`;\n    }).join("");\n  }\n  slider.addEventListener("input", render);\n  render();\n</script>\n\`\`\`\n`;
+const INTERACTIVE_TEMPLATE = `\n\`\`\`html-embed\n<!-- height: 320; caption: Interactive softmax temperature visualizer -->\n<div style="display:grid;gap:10px;max-width:460px;margin:0 auto;">\n  <label style="display:flex;justify-content:space-between;font-size:13px;">\n    <span>Temperature (T)</span>\n    <strong id="t-val">1.0</strong>\n  </label>\n  <input id="temp" type="range" min="0.2" max="2.5" step="0.1" value="1.0" />\n  <div id="bars" style="display:grid;gap:8px;margin-top:6px;"></div>\n</div>\n<script>\n  const logits = [2.4, 1.3, 0.4, -0.5];\n  const labels = ["Transformer", "CNN", "RNN", "MLP"];\n  const slider = document.getElementById("temp");\n  const tVal = document.getElementById("t-val");\n  const bars = document.getElementById("bars");\n  function render() {\n    const T = parseFloat(slider.value);\n    tVal.textContent = T.toFixed(1);\n    const exps = logits.map(z => Math.exp(z / T));\n    const sum = exps.reduce((a, b) => a + b, 0);\n    bars.innerHTML = exps.map((e, i) => {\n      const p = (e / sum) * 100;\n      return \`<div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;"><span>\${labels[i]}</span><span>\${p.toFixed(1)}%</span></div><div style="height:10px;background:#262626;border-radius:999px;overflow:hidden;"><div style="width:\${p}%;height:100%;background:#e5b731;"></div></div></div>\`;\n    }).join("");\n  }\n  slider.addEventListener("input", render);\n  render();\n</script>\n\`\`\`\n`;
 
 export default function PublicationEditor({
   editId,
@@ -35,28 +42,36 @@ export default function PublicationEditor({
 
   const [tab, setTab] = useState<"compose" | "mine">("compose");
   const [viewMode, setViewMode] = useState<"split" | "write" | "preview">("split");
+  const [settingsOpen, setSettingsOpen] = useState(true);
 
-  // Form state
+  // Core post state
   const [kind, setKind] = useState<ArticleKind>(initialKind);
   const [paperType, setPaperType] = useState<PaperCategory>("paper");
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [content, setContent] = useState("");
   const [coverImageUrl, setCoverImageUrl] = useState("");
-  const [tagsInput, setTagsInput] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState("");
+  const [externalLinks, setExternalLinks] = useState<ExternalLink[]>([]);
+  const [linkLabelDraft, setLinkLabelDraft] = useState("");
+  const [linkUrlDraft, setLinkUrlDraft] = useState("");
+
+  // Research metadata
   const [authorsInput, setAuthorsInput] = useState("");
   const [venue, setVenue] = useState("");
   const [paperUrl, setPaperUrl] = useState("");
+
   const [currentStatus, setCurrentStatus] = useState<BlogStatus | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string | null>(null);
 
   const [loadingPost, setLoadingPost] = useState(Boolean(editId));
   const [saving, setSaving] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [autosaveLabel, setAutosaveLabel] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  // My posts state
   const [myPosts, setMyPosts] = useState<PublicationSummary[]>([]);
   const [loadingMine, setLoadingMine] = useState(false);
 
@@ -64,18 +79,32 @@ export default function PublicationEditor({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Restore local autosave for new posts only
+  const wordCount = useMemo(() => {
+    const words = content.trim().match(/\S+/g);
+    return words ? words.length : 0;
+  }, [content]);
+  const readingMinutes = Math.max(1, Math.ceil(wordCount / 200));
+
+  // Restore local autosave for new posts
   useEffect(() => {
     if (editId || typeof window === "undefined") return;
     try {
       const saved = window.localStorage.getItem(DRAFT_STORAGE_KEY);
       if (!saved) return;
-      const parsed = JSON.parse(saved) as Record<string, string>;
+      const parsed = JSON.parse(saved) as {
+        title?: string;
+        summary?: string;
+        content?: string;
+        tags?: string[];
+        coverImageUrl?: string;
+        externalLinks?: ExternalLink[];
+      };
       if (parsed.title) setTitle(parsed.title);
       if (parsed.summary) setSummary(parsed.summary);
       if (parsed.content) setContent(parsed.content);
-      if (parsed.tagsInput) setTagsInput(parsed.tagsInput);
+      if (Array.isArray(parsed.tags)) setTags(parsed.tags);
       if (parsed.coverImageUrl) setCoverImageUrl(parsed.coverImageUrl);
+      if (Array.isArray(parsed.externalLinks)) setExternalLinks(parsed.externalLinks);
     } catch {
       // ignore corrupted localStorage
     }
@@ -83,18 +112,20 @@ export default function PublicationEditor({
 
   useEffect(() => {
     if (editId || typeof window === "undefined") return;
+    if (!title && !summary && !content) return;
     const handle = window.setTimeout(() => {
       try {
         window.localStorage.setItem(
           DRAFT_STORAGE_KEY,
-          JSON.stringify({ title, summary, content, tagsInput, coverImageUrl }),
+          JSON.stringify({ title, summary, content, tags, coverImageUrl, externalLinks }),
         );
+        setAutosaveLabel("Draft saved locally");
       } catch {
         // ignore quota errors
       }
-    }, 500);
+    }, 600);
     return () => window.clearTimeout(handle);
-  }, [editId, title, summary, content, tagsInput, coverImageUrl]);
+  }, [editId, title, summary, content, tags, coverImageUrl, externalLinks]);
 
   // Load existing post when editing
   useEffect(() => {
@@ -111,7 +142,8 @@ export default function PublicationEditor({
         setSummary(post.summary);
         setContent(post.content);
         setCoverImageUrl(post.cover_image_url ?? "");
-        setTagsInput(post.tags.join(", "));
+        setTags(post.tags ?? []);
+        setExternalLinks(post.external_links ?? []);
         setCurrentStatus(post.status);
         setRejectionReason(post.rejection_reason ?? null);
         if (post.paper) {
@@ -171,6 +203,47 @@ export default function PublicationEditor({
     });
   }
 
+  function handleEditorKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      insertAtCursor("**", "**", "bold");
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "i") {
+      e.preventDefault();
+      insertAtCursor("*", "*", "italic");
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      insertAtCursor("[", "](https://)", "link text");
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      insertAtCursor("  ");
+    }
+  }
+
+  function commitTag(raw: string) {
+    const cleaned = raw.trim().toLowerCase().replace(/^#+/, "");
+    if (!cleaned || tags.includes(cleaned) || tags.length >= 10) return;
+    setTags((prev) => [...prev, cleaned]);
+    setTagDraft("");
+  }
+
+  function addExternalLink() {
+    const label = linkLabelDraft.trim();
+    const url = linkUrlDraft.trim();
+    if (!label || !url) return;
+    if (!isSafeHttpUrl(url)) {
+      setError("External link URL must start with http:// or https://.");
+      return;
+    }
+    if (externalLinks.length >= 8) {
+      setError("You can attach up to 8 external links.");
+      return;
+    }
+    setError("");
+    setExternalLinks((prev) => [...prev, { label, url }]);
+    setLinkLabelDraft("");
+    setLinkUrlDraft("");
+  }
+
   async function handleInlineImageUpload(file: File) {
     if (!token) return;
     setUploadingImage(true);
@@ -212,7 +285,7 @@ export default function PublicationEditor({
       return;
     }
     if (cleanSummary.length < 10) {
-      setError("Summary must be at least 10 characters (used for SEO description).");
+      setError("Summary must be at least 10 characters (used for cards and SEO).");
       return;
     }
     if (!cleanContent) {
@@ -224,11 +297,14 @@ export default function PublicationEditor({
       return;
     }
 
-    const tags = tagsInput
-      .split(",")
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean)
-      .slice(0, 10);
+    // Commit any unfinished tag draft
+    const finalTags = [...tags];
+    if (tagDraft.trim()) {
+      const extra = tagDraft.trim().toLowerCase().replace(/^#+/, "");
+      if (extra && !finalTags.includes(extra) && finalTags.length < 10) {
+        finalTags.push(extra);
+      }
+    }
 
     const isResearch = kind === "research_paper";
     const authors = authorsInput
@@ -239,10 +315,12 @@ export default function PublicationEditor({
     if (isResearch) {
       if (authors.length === 0) {
         setError("Research posts require at least one author.");
+        setSettingsOpen(true);
         return;
       }
       if (!isSafeHttpUrl(paperUrl.trim())) {
-        setError("Paper link must be a valid http(s) URL (e.g. arXiv, OpenReview, PDF).");
+        setError("Primary paper link must be a valid http(s) URL (e.g. arXiv, OpenReview, PDF).");
+        setSettingsOpen(true);
         return;
       }
     }
@@ -252,7 +330,8 @@ export default function PublicationEditor({
       summary: cleanSummary,
       content: cleanContent,
       cover_image_url: coverImageUrl.trim() || null,
-      tags,
+      tags: finalTags,
+      external_links: externalLinks,
       status: targetStatus,
       kind,
       paper: isResearch
@@ -309,7 +388,7 @@ export default function PublicationEditor({
   if (authLoading) {
     return (
       <div className={styles.page}>
-        <p style={{ color: "var(--ink-3)" }}>Checking your session…</p>
+        <p className={styles.muted}>Checking your session…</p>
       </div>
     );
   }
@@ -318,14 +397,15 @@ export default function PublicationEditor({
     return (
       <div className={styles.page}>
         <section className={styles.gateCard}>
+          <span className={styles.gateEyebrow}>Reinforce Studio</span>
           <h2>SST Account Required</h2>
           <p>
             {user
               ? `You're signed in as ${user.email}. Publishing articles or research work requires a verified @sst.scaler.com or @scaler.com account.`
-              : "Sign in with your @sst.scaler.com Google account to write articles or submit research work."}
+              : "Sign in with your @sst.scaler.com Google account to publish articles or submit research papers."}
           </p>
           {error && <div className={`${styles.notice} ${styles.errorNotice}`}>{error}</div>}
-          <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap" }}>
+          <div className={styles.gateActions}>
             {user ? (
               <button
                 type="button"
@@ -353,43 +433,88 @@ export default function PublicationEditor({
 
   const isResearch = kind === "research_paper";
   const alreadyPublishedResearch = isResearch && currentStatus === "published";
+  const presets = LINK_PRESETS[kind];
 
   return (
     <div className={styles.page}>
-      <div className={styles.topBar}>
-        <h1 className={styles.heading}>
-          {editId ? "Edit Publication" : "Write for Reinforce"}
-        </h1>
-        <div className={styles.tabs}>
-          <button
-            type="button"
-            className={`${styles.tabBtn} ${tab === "compose" ? styles.tabBtnActive : ""}`}
-            onClick={() => setTab("compose")}
-          >
-            Composer
-          </button>
-          <button
-            type="button"
-            className={`${styles.tabBtn} ${tab === "mine" ? styles.tabBtnActive : ""}`}
-            onClick={() => setTab("mine")}
-          >
-            My Posts
-          </button>
+      {/* Sticky Studio Bar */}
+      <div className={styles.studioBar}>
+        <div className={styles.studioLeft}>
+          <div className={styles.tabs}>
+            <button
+              type="button"
+              className={`${styles.tabBtn} ${tab === "compose" ? styles.tabBtnActive : ""}`}
+              onClick={() => setTab("compose")}
+            >
+              {editId ? "Editing" : "Composer"}
+            </button>
+            <button
+              type="button"
+              className={`${styles.tabBtn} ${tab === "mine" ? styles.tabBtnActive : ""}`}
+              onClick={() => setTab("mine")}
+            >
+              My Posts
+            </button>
+          </div>
+          {tab === "compose" && (
+            <span className={styles.liveStats}>
+              {wordCount} words · {readingMinutes} min read
+              {autosaveLabel ? ` · ${autosaveLabel}` : ""}
+            </span>
+          )}
         </div>
+
+        {tab === "compose" && !loadingPost && (
+          <div className={styles.actions}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              disabled={saving}
+              onClick={() => void handleSubmit("draft")}
+            >
+              {saving ? "Saving…" : "Save Draft"}
+            </button>
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              disabled={saving}
+              onClick={() =>
+                void handleSubmit(
+                  isResearch && !alreadyPublishedResearch ? "pending_review" : "published",
+                )
+              }
+            >
+              {saving
+                ? "Submitting…"
+                : isResearch
+                  ? alreadyPublishedResearch
+                    ? "Save Changes"
+                    : "Submit for Review"
+                  : editId && currentStatus === "published"
+                    ? "Save Changes"
+                    : "Publish Article"}
+            </button>
+          </div>
+        )}
       </div>
 
       {tab === "mine" ? (
-        <section>
+        <section className={styles.mineSection}>
           {loadingMine ? (
-            <p style={{ color: "var(--ink-3)" }}>Loading your posts…</p>
+            <p className={styles.muted}>Loading your posts…</p>
           ) : myPosts.length === 0 ? (
-            <p style={{ color: "var(--ink-3)" }}>You haven&rsquo;t written any articles or research posts yet.</p>
+            <div className={styles.emptyMine}>
+              <p>You haven&rsquo;t written any articles or research posts yet.</p>
+              <button type="button" className={styles.primaryBtn} onClick={() => setTab("compose")}>
+                Start writing
+              </button>
+            </div>
           ) : (
             <div className={styles.myPostsList}>
               {myPosts.map((post) => (
                 <div key={post.id} className={styles.myPostCard}>
                   <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <div className={styles.myPostBadges}>
                       <span className={styles.statusBadge}>
                         {post.kind === "research_paper"
                           ? post.paper?.paper_type === "preprint"
@@ -411,9 +536,7 @@ export default function PublicationEditor({
                         {post.status.replace("_", " ")}
                       </span>
                     </div>
-                    <h3 style={{ marginTop: "0.45rem", fontSize: "1.05rem", color: "var(--ink)" }}>
-                      {post.title}
-                    </h3>
+                    <h3 className={styles.myPostTitle}>{post.title}</h3>
                     {post.status === "rejected" && post.rejection_reason && (
                       <p className={styles.rejectionBox}>
                         Admin feedback: {post.rejection_reason}
@@ -430,7 +553,7 @@ export default function PublicationEditor({
                         }
                         className={styles.secondaryBtn}
                       >
-                        View
+                        View Live ↗
                       </Link>
                     )}
                     <Link href={`/write/${post.id}`} className={styles.primaryBtn}>
@@ -443,7 +566,7 @@ export default function PublicationEditor({
           )}
         </section>
       ) : loadingPost ? (
-        <p style={{ color: "var(--ink-3)" }}>Loading post…</p>
+        <p className={styles.muted}>Loading post…</p>
       ) : (
         <>
           {error && <div role="alert" className={`${styles.notice} ${styles.errorNotice}`}>{error}</div>}
@@ -454,176 +577,331 @@ export default function PublicationEditor({
             </div>
           )}
 
-          <div className={styles.metaGrid}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Publication Type</span>
-              <select
-                className={styles.select}
-                value={kind}
-                onChange={(e) => setKind(e.target.value as ArticleKind)}
+          {/* Editorial Title + Summary */}
+          <div className={styles.titleBlock}>
+            <div className={styles.kindSwitch} role="group" aria-label="Publication type">
+              <button
+                type="button"
+                className={`${styles.kindBtn} ${kind === "article" ? styles.kindBtnActive : ""}`}
+                onClick={() => setKind("article")}
               >
-                <option value="article">Article / Blog (publishes immediately)</option>
-                <option value="research_paper">Research (requires admin approval)</option>
-              </select>
-            </label>
-
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Tags (comma-separated, up to 10)</span>
-              <input
-                className={styles.input}
-                placeholder="transformers, vision, llm, rl"
-                value={tagsInput}
-                onChange={(e) => setTagsInput(e.target.value)}
-              />
-            </label>
-          </div>
-
-          {isResearch && (
-            <div className={styles.researchBox}>
-              <p className={styles.researchHint}>
-                {alreadyPublishedResearch
-                  ? "This research post is published. Your edits stay live with admin moderation."
-                  : "Research submissions enter a review queue and go live on /research once approved by an admin."}
-              </p>
-              <div className={styles.metaGrid}>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Research Category</span>
-                  <select
-                    className={styles.select}
-                    value={paperType}
-                    onChange={(e) => setPaperType(e.target.value as PaperCategory)}
-                  >
-                    <option value="paper">Paper (Published / Peer-reviewed)</option>
-                    <option value="preprint">Preprint (arXiv / Working Paper)</option>
-                  </select>
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Authors (comma-separated)</span>
-                  <input
-                    className={styles.input}
-                    required
-                    placeholder="Ada Rao, Vik Iyer"
-                    value={authorsInput}
-                    onChange={(e) => setAuthorsInput(e.target.value)}
-                  />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Venue / Server (optional)</span>
-                  <input
-                    className={styles.input}
-                    placeholder="NeurIPS 2026 Workshop / arXiv"
-                    value={venue}
-                    onChange={(e) => setVenue(e.target.value)}
-                  />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Paper / Preprint URL</span>
-                  <input
-                    className={styles.input}
-                    type="url"
-                    required
-                    placeholder="https://arxiv.org/abs/..."
-                    value={paperUrl}
-                    onChange={(e) => setPaperUrl(e.target.value)}
-                  />
-                </label>
-              </div>
+                Article / Blog
+                <span className={styles.kindSub}>Publishes immediately</span>
+              </button>
+              <button
+                type="button"
+                className={`${styles.kindBtn} ${kind === "research_paper" ? styles.kindBtnActive : ""}`}
+                onClick={() => {
+                  setKind("research_paper");
+                  setSettingsOpen(true);
+                }}
+              >
+                Research Work
+                <span className={styles.kindSub}>Paper or Preprint · Admin review</span>
+              </button>
             </div>
-          )}
 
-          <div style={{ display: "grid", gap: "0.9rem" }}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Title</span>
-              <input
-                className={styles.input}
-                required
-                minLength={3}
-                maxLength={200}
-                placeholder={isResearch ? "Sparse Attention Mechanisms for Long-Context Reasoning" : "Understanding FlashAttention from First Principles"}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </label>
+            <input
+              className={styles.titleInput}
+              required
+              minLength={3}
+              maxLength={200}
+              placeholder={
+                isResearch
+                  ? "Untitled research paper or preprint…"
+                  : "Untitled article…"
+              }
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
 
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Summary (shown on cards &amp; search results)</span>
+            <div className={styles.summaryWrap}>
               <textarea
-                className={styles.textarea}
+                className={styles.summaryInput}
                 rows={2}
                 required
                 minLength={10}
                 maxLength={500}
-                placeholder="A concise 1-2 sentence overview of what readers will learn…"
+                placeholder="Add a concise summary (shown on cards and Google search snippets)…"
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
               />
-            </label>
-
-            <div className={styles.field}>
-              <span className={styles.fieldLabel}>Cover Image (optional, used for OpenGraph social preview)</span>
-              <div className={styles.coverRow}>
-                <input
-                  className={styles.input}
-                  style={{ flex: 1, minWidth: 220 }}
-                  type="url"
-                  placeholder="https://… or upload an image"
-                  value={coverImageUrl}
-                  onChange={(e) => setCoverImageUrl(e.target.value)}
-                />
-                <input
-                  ref={coverInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  hidden
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void handleCoverUpload(file);
-                    e.target.value = "";
-                  }}
-                />
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={uploadingImage}
-                  onClick={() => coverInputRef.current?.click()}
-                >
-                  {uploadingImage ? "Uploading…" : "Upload Cover"}
-                </button>
-              </div>
-              {coverImageUrl && isSafeHttpUrl(coverImageUrl) && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={coverImageUrl} alt="Cover preview" className={styles.coverPreview} />
-              )}
+              <span className={styles.charCount}>{summary.length}/500</span>
             </div>
           </div>
 
+          {/* Collapsible Metadata, Research Details, Tags, External Links & Cover */}
+          <div className={styles.settingsCard}>
+            <button
+              type="button"
+              className={styles.settingsToggle}
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((o) => !o)}
+            >
+              <span>
+                Post Metadata, Tags &amp; External Links
+                {isResearch ? " · Research Details Required" : ""}
+              </span>
+              <span className={styles.toggleChevron}>{settingsOpen ? "Hide ▲" : "Configure ▼"}</span>
+            </button>
+
+            {settingsOpen && (
+              <div className={styles.settingsBody}>
+                {isResearch && (
+                  <div className={styles.researchBox}>
+                    <div className={styles.researchTop}>
+                      <span className={styles.sectionLabel}>Research Category</span>
+                      <div className={styles.pillToggle}>
+                        <button
+                          type="button"
+                          data-active={paperType === "paper"}
+                          onClick={() => setPaperType("paper")}
+                        >
+                          Published Paper
+                        </button>
+                        <button
+                          type="button"
+                          data-active={paperType === "preprint"}
+                          onClick={() => setPaperType("preprint")}
+                        >
+                          Preprint
+                        </button>
+                      </div>
+                    </div>
+                    <p className={styles.researchHint}>
+                      {alreadyPublishedResearch
+                        ? "This research post is live. Edits stay published with admin moderation."
+                        : "Research submissions enter the admin review queue before appearing on /research."}
+                    </p>
+                    <div className={styles.metaGrid}>
+                      <label className={styles.field}>
+                        <span className={styles.fieldLabel}>Authors (comma-separated) *</span>
+                        <input
+                          className={styles.input}
+                          required
+                          placeholder="Ada Rao, Vik Iyer"
+                          value={authorsInput}
+                          onChange={(e) => setAuthorsInput(e.target.value)}
+                        />
+                      </label>
+                      <label className={styles.field}>
+                        <span className={styles.fieldLabel}>Venue / Server</span>
+                        <input
+                          className={styles.input}
+                          placeholder="NeurIPS 2026 Workshop / arXiv"
+                          value={venue}
+                          onChange={(e) => setVenue(e.target.value)}
+                        />
+                      </label>
+                      <label className={styles.field}>
+                        <span className={styles.fieldLabel}>Primary Paper / Preprint URL *</span>
+                        <input
+                          className={styles.input}
+                          type="url"
+                          required
+                          placeholder="https://arxiv.org/abs/..."
+                          value={paperUrl}
+                          onChange={(e) => setPaperUrl(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {/* Tags chip input */}
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel}>Tags ({tags.length}/10) — press Enter to add</span>
+                  <div className={styles.tagChipBox}>
+                    {tags.map((tag) => (
+                      <span key={tag} className={styles.tagChip}>
+                        #{tag}
+                        <button
+                          type="button"
+                          aria-label={`Remove ${tag}`}
+                          onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
+                        >
+                          <CloseIcon size={12} />
+                        </button>
+                      </span>
+                    ))}
+                    {tags.length < 10 && (
+                      <input
+                        className={styles.tagInlineInput}
+                        placeholder={tags.length === 0 ? "transformers, llm, vision…" : "Add tag…"}
+                        value={tagDraft}
+                        onChange={(e) => setTagDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === ",") {
+                            e.preventDefault();
+                            commitTag(tagDraft);
+                          } else if (e.key === "Backspace" && !tagDraft && tags.length > 0) {
+                            setTags((prev) => prev.slice(0, -1));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (tagDraft.trim()) commitTag(tagDraft);
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* External links builder */}
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel}>
+                    External Links ({externalLinks.length}/8) — {isResearch ? "arXiv, GitHub Code, Hugging Face, OpenReview, Slides…" : "Medium, GitHub, Colab, Kaggle, Substack, Live Demo…"}
+                  </span>
+                  <div className={styles.presetRow}>
+                    {presets.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        className={styles.presetChip}
+                        onClick={() => setLinkLabelDraft(preset.label)}
+                      >
+                        <PlatformIcon platform={detectPlatform("", preset.label)} size={13} />
+                        <span>+ {preset.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className={styles.linkAdder}>
+                    <input
+                      className={styles.input}
+                      style={{ maxWidth: 180 }}
+                      placeholder="Label (e.g. Medium)"
+                      value={linkLabelDraft}
+                      onChange={(e) => setLinkLabelDraft(e.target.value)}
+                    />
+                    <input
+                      className={styles.input}
+                      style={{ flex: 1, minWidth: 200 }}
+                      type="url"
+                      placeholder="https://..."
+                      value={linkUrlDraft}
+                      onChange={(e) => setLinkUrlDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addExternalLink();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={!linkLabelDraft.trim() || !linkUrlDraft.trim()}
+                      onClick={addExternalLink}
+                    >
+                      Add Link
+                    </button>
+                  </div>
+                  {externalLinks.length > 0 && (
+                    <div className={styles.linksList}>
+                      {externalLinks.map((item, idx) => (
+                        <div key={`${item.url}-${idx}`} className={styles.linkItem}>
+                          <PlatformIcon platform={detectPlatform(item.url, item.label)} size={14} />
+                          <strong>{item.label}</strong>
+                          <span className={styles.linkUrlPreview}>{item.url}</span>
+                          <button
+                            type="button"
+                            className={styles.linkRemove}
+                            aria-label={`Remove ${item.label}`}
+                            onClick={() =>
+                              setExternalLinks((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                          >
+                            <CloseIcon size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Cover image */}
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel}>Cover Image (optional, used for cards &amp; OpenGraph social preview)</span>
+                  <div className={styles.coverRow}>
+                    <input
+                      className={styles.input}
+                      style={{ flex: 1, minWidth: 220 }}
+                      type="url"
+                      placeholder="https://… or upload PNG / JPG / WebP"
+                      value={coverImageUrl}
+                      onChange={(e) => setCoverImageUrl(e.target.value)}
+                    />
+                    <input
+                      ref={coverInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      hidden
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleCoverUpload(file);
+                        e.target.value = "";
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={uploadingImage}
+                      onClick={() => coverInputRef.current?.click()}
+                    >
+                      {uploadingImage ? "Uploading…" : "Upload Cover"}
+                    </button>
+                    {coverImageUrl && (
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={() => setCoverImageUrl("")}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  {coverImageUrl && isSafeHttpUrl(coverImageUrl) && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={coverImageUrl} alt="Cover preview" className={styles.coverPreview} />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Markdown + Preview Workspace */}
           <div className={styles.editorShell}>
             <div className={styles.toolbar}>
               <div className={styles.toolGroup}>
-                <button type="button" className={styles.toolBtn} onClick={() => insertAtCursor("\n## ", "", "Section heading")}>
+                <button type="button" className={styles.toolBtn} title="Heading 2" onClick={() => insertAtCursor("\n## ", "", "Section heading")}>
                   H2
                 </button>
-                <button type="button" className={styles.toolBtn} onClick={() => insertAtCursor("**", "**", "bold")}>
-                  B
+                <button type="button" className={styles.toolBtn} title="Heading 3" onClick={() => insertAtCursor("\n### ", "", "Subheading")}>
+                  H3
                 </button>
-                <button type="button" className={styles.toolBtn} onClick={() => insertAtCursor("*", "*", "italic")}>
-                  I
+                <button type="button" className={styles.toolBtn} title="Bold (Ctrl+B)" onClick={() => insertAtCursor("**", "**", "bold")}>
+                  <strong>B</strong>
                 </button>
-                <button type="button" className={styles.toolBtn} onClick={() => insertAtCursor("[", "](https://)", "link text")}>
+                <button type="button" className={styles.toolBtn} title="Italic (Ctrl+I)" onClick={() => insertAtCursor("*", "*", "italic")}>
+                  <em>I</em>
+                </button>
+                <button type="button" className={styles.toolBtn} title="Link (Ctrl+K)" onClick={() => insertAtCursor("[", "](https://)", "link text")}>
                   Link
                 </button>
-                <button type="button" className={styles.toolBtn} onClick={() => insertAtCursor("\n```python\n", "\n```\n", "# code")}>
+                <button type="button" className={styles.toolBtn} title="Quote" onClick={() => insertAtCursor("\n> ", "", "Key takeaway")}>
+                  Quote
+                </button>
+                <button type="button" className={styles.toolBtn} title="Code Block" onClick={() => insertAtCursor("\n```python\n", "\n```\n", "# code")}>
                   Code
                 </button>
-                <button type="button" className={styles.toolBtn} onClick={() => insertAtCursor("\n$$\n", "\n$$\n", "\\text{Softmax}(x_i) = \\frac{e^{x_i}}{\\sum_j e^{x_j}}")}>
+                <button type="button" className={styles.toolBtn} title="LaTeX Block" onClick={() => insertAtCursor("\n$$\n", "\n$$\n", "\\text{Softmax}(x_i) = \\frac{e^{x_i}}{\\sum_j e^{x_j}}")}>
                   Math $$
                 </button>
-                <button type="button" className={styles.toolBtn} onClick={() => insertAtCursor("\n<details>\n<summary>Expand details</summary>\n\n", "\n\n</details>\n", "Hidden explanation")}>
+                <button type="button" className={styles.toolBtn} title="Collapsible section" onClick={() => insertAtCursor("\n<details>\n<summary>Expand details</summary>\n\n", "\n\n</details>\n", "Hidden proof or appendix")}>
                   Details
                 </button>
                 <button
                   type="button"
-                  className={styles.toolBtn}
+                  className={`${styles.toolBtn} ${styles.toolBtnAccent}`}
                   onClick={() => insertAtCursor(INTERACTIVE_TEMPLATE)}
                   title="Insert sandboxed interactive HTML/CSS/JS visualizer"
                 >
@@ -671,6 +949,7 @@ export default function PublicationEditor({
                   placeholder="Write in Markdown… Supports LaTeX ($...$ / $$...$$), GFM tables, safe HTML (<details>, <figure>), and ```html-embed blocks for interactive visualizers. Paste or drop images directly!"
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
+                  onKeyDown={handleEditorKeyDown}
                   onPaste={(e) => {
                     const img = Array.from(e.clipboardData.files).find((f) =>
                       f.type.startsWith("image/"),
@@ -696,48 +975,12 @@ export default function PublicationEditor({
                   {content.trim() ? (
                     <RichArticleRenderer content={content} />
                   ) : (
-                    <p style={{ color: "var(--ink-4)", fontStyle: "italic" }}>
-                      Live preview appears here as you write…
+                    <p className={styles.previewEmpty}>
+                      Live preview appears here as you write — try adding <code>$$E = mc^2$$</code> or an interactive HTML block.
                     </p>
                   )}
                 </div>
               )}
-            </div>
-          </div>
-
-          <div className={styles.footerBar}>
-            <span style={{ color: "var(--ink-3)", fontSize: "0.84rem" }}>
-              Markdown · LaTeX · Safe HTML · Sandboxed <code>html-embed</code>
-            </span>
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                disabled={saving}
-                onClick={() => void handleSubmit("draft")}
-              >
-                {saving ? "Saving…" : "Save Draft"}
-              </button>
-              <button
-                type="button"
-                className={styles.primaryBtn}
-                disabled={saving}
-                onClick={() =>
-                  void handleSubmit(
-                    isResearch && !alreadyPublishedResearch ? "pending_review" : "published",
-                  )
-                }
-              >
-                {saving
-                  ? "Submitting…"
-                  : isResearch
-                    ? alreadyPublishedResearch
-                      ? "Save Changes"
-                      : "Submit for Review"
-                    : editId && currentStatus === "published"
-                      ? "Save Changes"
-                      : "Publish Article"}
-              </button>
             </div>
           </div>
         </>
