@@ -2,11 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  api,
-  type QuizDetail,
-  type QuizQuestionPublic,
-} from "@/lib/api";
+import { api, type QuizDetail, type QuizQuestionPublic } from "@/lib/api";
 import { useAuth } from "@/lib/useAuth";
 import MemberIcon from "@/components/dashboard/MemberIcon";
 import styles from "../Quizzes.module.css";
@@ -105,6 +101,38 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
     return () => window.clearInterval(id);
   }, [quiz?.my_attempt?.expires_at, quiz?.my_attempt?.status, handleSubmit]);
 
+  // Keyboard shortcuts while actively taking the quiz
+  const isTaking =
+    quiz?.my_attempt?.status === "in_progress" && questions.length > 0;
+  const activeQuestion = questions[currentIndex];
+
+  useEffect(() => {
+    if (!isTaking || !activeQuestion || confirmSubmit) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "arrowright") {
+        setCurrentIndex((i) => Math.min(questions.length - 1, i + 1));
+      } else if (key === "arrowleft") {
+        setCurrentIndex((i) => Math.max(0, i - 1));
+      } else {
+        const numIdx = Number(key) - 1;
+        const letterIdx = LETTERS.findIndex((l) => l.toLowerCase() === key);
+        const chosen =
+          Number.isInteger(numIdx) && numIdx >= 0 && numIdx < activeQuestion.options.length
+            ? numIdx
+            : letterIdx >= 0 && letterIdx < activeQuestion.options.length
+            ? letterIdx
+            : -1;
+        if (chosen >= 0) {
+          setAnswers((prev) => ({ ...prev, [activeQuestion.id]: chosen }));
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isTaking, activeQuestion, confirmSubmit, questions.length]);
+
   const handleStart = async () => {
     if (!user || starting) return;
     setStarting(true);
@@ -115,7 +143,9 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
       setQuestions(started.questions);
       setAnswers(started.saved_answers || {});
       setCurrentIndex(0);
-      setQuiz((prev) => (prev ? { ...prev, my_attempt: started.attempt, questions: started.questions } : prev));
+      setQuiz((prev) =>
+        prev ? { ...prev, my_attempt: started.attempt, questions: started.questions } : prev
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start quiz");
     } finally {
@@ -144,27 +174,44 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
 
   const attempt = quiz.my_attempt;
   const isSubmitted = attempt?.status === "submitted";
-  const isTaking = attempt?.status === "in_progress" && questions.length > 0;
   const answeredCount = Object.keys(answers).length;
-  const activeQuestion = questions[currentIndex];
+  const skippedCount = Math.max(0, questions.length - answeredCount);
+  const accuracyPct =
+    isSubmitted && attempt && attempt.max_score > 0
+      ? Math.round(((attempt.score || 0) / attempt.max_score) * 100)
+      : 0;
 
   return (
     <div className={styles.runnerShell}>
-      <Link href="/dashboard/quizzes" className={styles.backLink}>
-        <MemberIcon name="chevron-left" size={15} /> Back to Weekly Quizzes
-      </Link>
+      <div className={styles.topNavRow}>
+        <Link href="/dashboard/quizzes" className={styles.backLink}>
+          <MemberIcon name="chevron-left" size={15} /> Back to Weekly Quizzes
+        </Link>
+        {quiz.event_id && (
+          <Link href={`/dashboard/events/${quiz.event_id}`} className={styles.ghostLink}>
+            <span>Club Event</span>
+            <MemberIcon name="external" size={12} />
+          </Link>
+        )}
+      </div>
 
       {error && <div className={styles.errorBox}>{error}</div>}
 
-      {/* Header */}
+      {/* Runner Header */}
       <div className={styles.runnerHeader}>
-        <div>
-          <h1 className={styles.heroTitle} style={{ fontSize: "1.3rem" }}>
-            {quiz.title}
-          </h1>
-          <p className={styles.topicLine} style={{ fontSize: "0.92rem" }}>
-            Topic: {quiz.topic}
-          </p>
+        <div className={styles.runnerHeaderLeft}>
+          <div className={`${styles.weekBox} ${quiz.phase === "live" ? styles.weekBoxLive : ""}`}>
+            <span className={styles.weekLabel}>WK</span>
+            <span className={styles.weekNum}>{String(quiz.week_number).padStart(2, "0")}</span>
+          </div>
+          <div>
+            <h1 className={styles.heroTitle} style={{ fontSize: "1.2rem" }}>
+              {quiz.title}
+            </h1>
+            <p className={styles.topicLine} style={{ fontSize: "0.88rem" }}>
+              {quiz.topic}
+            </p>
+          </div>
         </div>
         <div className={styles.badgeRow}>
           {remainingMs !== null && isTaking && (
@@ -176,60 +223,80 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
             </span>
           )}
           {quiz.admin_only && (
-            <span className={styles.upcomingBadge} style={{ color: "#f59e0b", borderColor: "rgba(245,158,11,0.45)" }}>
+            <span className={styles.adminBadge}>
+              <MemberIcon name="shield" size={11} />
               Admin Only
             </span>
           )}
           {quiz.phase === "live" && !isSubmitted && (
-            <span className={styles.liveBadge}>● Live</span>
+            <span className={styles.liveBadge}>
+              <span className={styles.pulseDot} />
+              Live
+            </span>
           )}
-          {quiz.phase === "upcoming" && (
-            <span className={styles.upcomingBadge}>Upcoming</span>
-          )}
-          {quiz.phase === "ended" && (
-            <span className={styles.endedBadge}>Closed</span>
-          )}
+          {quiz.phase === "upcoming" && <span className={styles.upcomingBadge}>Upcoming</span>}
+          {quiz.phase === "ended" && <span className={styles.endedBadge}>Closed</span>}
         </div>
       </div>
 
-      {/* State 1: Submitted — Score + Answer Review */}
+      {/* STATE 1: SUBMITTED — SCORE & REVIEW */}
       {isSubmitted && attempt && (
         <>
           <div className={styles.scoreBanner}>
-            <div>
-              <div style={{ fontSize: "0.82rem", color: "#9ca3af", textTransform: "uppercase", fontWeight: 700 }}>
-                Your Score
+            <div className={styles.scoreLeft}>
+              <div className={styles.scoreRing}>
+                <span className={styles.scoreRingVal}>{accuracyPct}%</span>
+                <span className={styles.scoreRingSub}>SCORE</span>
               </div>
-              <div className={styles.scoreBig}>
-                {attempt.score} / {attempt.max_score}
+              <div>
+                <div className={styles.statLabel}>Quiz Completed</div>
+                <div className={styles.scoreBig}>
+                  {attempt.score} / {attempt.max_score} Correct
+                </div>
+                <div className={styles.badgeRow} style={{ marginTop: "8px" }}>
+                  <span className={styles.completedBadge}>
+                    <MemberIcon name="award" size={13} />+{attempt.points_awarded} General Merit{" "}
+                    {attempt.points_awarded === 1 ? "Point" : "Points"}
+                  </span>
+                </div>
               </div>
             </div>
-            <div style={{ textAlign: "right" }}>
-              <div className={styles.completedBadge} style={{ fontSize: "0.9rem", padding: "0.4rem 0.85rem" }}>
-                <MemberIcon name="award" size={15} />
-                +{attempt.points_awarded} Merit {attempt.points_awarded === 1 ? "Point" : "Points"} Awarded
-              </div>
-              <div style={{ fontSize: "0.8rem", color: "#9ca3af", marginTop: "0.35rem" }}>
-                Synced to General merits & leaderboard
-              </div>
+            <div className={styles.badgeRow}>
+              <Link href="/dashboard/leaderboard" className={styles.secondaryBtn}>
+                <MemberIcon name="leaderboard" size={14} /> Leaderboard
+              </Link>
+              <Link href="/dashboard/quizzes" className={styles.primaryBtn}>
+                All Quizzes
+              </Link>
             </div>
           </div>
 
           {quiz.answers_revealed && quiz.review ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              <h2 className={styles.sectionTitle} style={{ marginBottom: 0 }}>
-                Answer Review
-              </h2>
+            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <h2 className={styles.sectionTitle}>Answer Review</h2>
               {quiz.review.map((item, idx) => (
-                <div key={item.id} className={styles.questionCard}>
-                  <div className={styles.heroTop}>
-                    <span className={styles.questionNumber}>Question {idx + 1}</span>
+                <div
+                  key={item.id}
+                  className={`${styles.questionCard} ${
+                    item.is_correct ? styles.reviewCardCorrect : styles.reviewCardWrong
+                  }`}
+                >
+                  <div className={styles.questionHeader}>
+                    <span className={styles.questionNumber}>
+                      Question {String(idx + 1).padStart(2, "0")}
+                    </span>
                     {item.is_correct ? (
-                      <span className={styles.completedBadge}>Correct (+{quiz.points_per_question})</span>
+                      <span className={styles.completedBadge}>
+                        <MemberIcon name="check" size={12} /> Correct (+{quiz.points_per_question})
+                      </span>
                     ) : (
-                      <span className={styles.endedBadge} style={{ color: "#f87171", borderColor: "rgba(239,68,68,0.4)" }}>
-                        {item.selected_option_index === null || item.selected_option_index === undefined
-                          ? "Unanswered"
+                      <span
+                        className={styles.endedBadge}
+                        style={{ color: "#f87171", borderColor: "rgba(239,68,68,0.4)" }}
+                      >
+                        {item.selected_option_index === null ||
+                        item.selected_option_index === undefined
+                          ? "Skipped"
                           : "Incorrect"}
                       </span>
                     )}
@@ -252,8 +319,26 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
                           }`}
                           style={{ cursor: "default" }}
                         >
-                          <span className={styles.optionLetter}>{LETTERS[optIdx] || optIdx + 1}</span>
-                          <span>{opt}</span>
+                          <span className={styles.optionLetter}>
+                            {LETTERS[optIdx] || optIdx + 1}
+                          </span>
+                          <span className={styles.optionText}>{opt}</span>
+                          {isCorrectOpt && (
+                            <span
+                              className={styles.optionTag}
+                              style={{ background: "rgba(34,197,94,0.2)", color: "#4ade80" }}
+                            >
+                              Correct
+                            </span>
+                          )}
+                          {isChosenWrong && (
+                            <span
+                              className={styles.optionTag}
+                              style={{ background: "rgba(239,68,68,0.2)", color: "#f87171" }}
+                            >
+                              Your pick
+                            </span>
+                          )}
                         </div>
                       );
                     })}
@@ -268,23 +353,33 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
             </div>
           ) : (
             <div className={styles.emptyState}>
-              Detailed answers and explanations will unlock once this week&apos;s quiz closes.
+              <MemberIcon name="lock" size={22} />
+              <strong>Answers unlock after the quiz closes</strong>
+              <span>Come back after the closing window to review the full answer key.</span>
             </div>
           )}
         </>
       )}
 
-      {/* State 2: Active Quiz Runner */}
+      {/* STATE 2: ACTIVE RUNNER */}
       {isTaking && activeQuestion && (
         <>
-          <div className={styles.progressTrack}>
-            <div
-              className={styles.progressFill}
-              style={{ width: `${Math.round((answeredCount / questions.length) * 100)}%` }}
-            />
+          <div className={styles.progressWrap}>
+            <div className={styles.progressMeta}>
+              <span>
+                Progress: {answeredCount} of {questions.length} answered
+              </span>
+              <span>{Math.round((answeredCount / questions.length) * 100)}%</span>
+            </div>
+            <div className={styles.progressTrack}>
+              <div
+                className={styles.progressFill}
+                style={{ width: `${Math.round((answeredCount / questions.length) * 100)}%` }}
+              />
+            </div>
           </div>
 
-          <div className={styles.pillNav}>
+          <div className={styles.pillNav} role="navigation" aria-label="Question jump bar">
             {questions.map((q, idx) => {
               const isAnswered = answers[q.id] !== undefined;
               const isActive = idx === currentIndex;
@@ -304,10 +399,16 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
           </div>
 
           <div className={styles.questionCard}>
-            <span className={styles.questionNumber}>
-              Question {currentIndex + 1} of {questions.length}
-            </span>
+            <div className={styles.questionHeader}>
+              <span className={styles.questionNumber}>
+                Question {String(currentIndex + 1).padStart(2, "0")} /{" "}
+                {String(questions.length).padStart(2, "0")}
+              </span>
+              <span className={styles.shortcutHint}>Keys A–D to answer · ← → to navigate</span>
+            </div>
+
             <p className={styles.questionPrompt}>{activeQuestion.prompt}</p>
+
             <div className={styles.optionsList}>
               {activeQuestion.options.map((opt, optIdx) => {
                 const selected = answers[activeQuestion.id] === optIdx;
@@ -321,7 +422,8 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
                     }
                   >
                     <span className={styles.optionLetter}>{LETTERS[optIdx] || optIdx + 1}</span>
-                    <span>{opt}</span>
+                    <span className={styles.optionText}>{opt}</span>
+                    {selected && <MemberIcon name="check" size={16} />}
                   </button>
                 );
               })}
@@ -329,7 +431,7 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
           </div>
 
           <div className={styles.runnerFooter}>
-            <div className={styles.actionsRow} style={{ marginTop: 0 }}>
+            <div className={styles.badgeRow}>
               <button
                 type="button"
                 className={styles.secondaryBtn}
@@ -351,66 +453,53 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
               )}
             </div>
 
-            {confirmSubmit ? (
-              <div className={styles.actionsRow} style={{ marginTop: 0 }}>
-                <span style={{ fontSize: "0.85rem", color: "#d1d5db" }}>
-                  {answeredCount}/{questions.length} answered. Submit final answers?
-                </span>
-                <button
-                  type="button"
-                  className={styles.primaryBtn}
-                  disabled={submitting}
-                  onClick={() => void handleSubmit()}
-                >
-                  {submitting ? "Submitting…" : "Confirm Submit"}
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={submitting}
-                  onClick={() => setConfirmSubmit(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className={styles.primaryBtn}
-                disabled={submitting}
-                onClick={() => setConfirmSubmit(true)}
-              >
-                Submit Quiz ({answeredCount}/{questions.length})
-              </button>
-            )}
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              disabled={submitting}
+              onClick={() => setConfirmSubmit(true)}
+            >
+              <span>Submit Quiz ({answeredCount}/{questions.length})</span>
+              <MemberIcon name="check" size={15} />
+            </button>
           </div>
         </>
       )}
 
-      {/* State 3: Pre-start Briefing */}
+      {/* STATE 3: PRE-START BRIEFING */}
       {!isSubmitted && !isTaking && (
-        <div className={styles.questionCard}>
+        <div className={styles.briefingCard}>
           {quiz.description && <p className={styles.cardDesc}>{quiz.description}</p>}
-          <div className={styles.metaRow}>
-            <span className={styles.metaItem}>
-              <MemberIcon name="sparkles" size={15} />
-              {quiz.question_count} questions
-            </span>
-            <span className={styles.metaItem}>
-              <MemberIcon name="award" size={15} />
-              {quiz.points_per_question} merit point per correct answer (max {quiz.max_points} pts)
-            </span>
-            <span className={styles.metaItem}>
-              <MemberIcon name="clock" size={15} />
-              {quiz.time_limit_minutes
-                ? `${quiz.time_limit_minutes} minutes once started`
-                : "Untimed (complete anytime before close)"}
+
+          <div className={styles.briefingGrid}>
+            <div className={styles.briefingStat}>
+              <span className={styles.briefingStatLabel}>Questions</span>
+              <span className={styles.briefingStatVal}>{quiz.question_count} MCQs</span>
+            </div>
+            <div className={styles.briefingStat}>
+              <span className={styles.briefingStatLabel}>Merit Reward</span>
+              <span className={styles.briefingStatVal} style={{ color: "var(--brand, #e5b731)" }}>
+                +{quiz.points_per_question} pt / correct (max {quiz.max_points})
+              </span>
+            </div>
+            <div className={styles.briefingStat}>
+              <span className={styles.briefingStatLabel}>Time Limit</span>
+              <span className={styles.briefingStatVal}>
+                {quiz.time_limit_minutes ? `${quiz.time_limit_minutes} minutes` : "Untimed"}
+              </span>
+            </div>
+          </div>
+
+          <div className={styles.ruleCallout}>
+            <MemberIcon name="info" size={17} />
+            <span>
+              You have <strong>one attempt</strong> for this weekly quiz. Answers are graded
+              instantly upon submission and merit points sync straight to your General profile &
+              Club Leaderboard.
             </span>
           </div>
-          <p className={styles.cardDesc}>
-            You get <strong>one attempt</strong> per weekly quiz. Your answers are graded immediately on submit, and merit points are added to your profile automatically.
-          </p>
-          <div className={styles.actionsRow}>
+
+          <div className={styles.badgeRow}>
             {quiz.phase === "live" ? (
               <button
                 type="button"
@@ -418,16 +507,66 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
                 disabled={starting}
                 onClick={() => void handleStart()}
               >
-                {starting ? "Starting…" : "Start Quiz"}
+                <span>{starting ? "Starting…" : "Start Quiz Now"}</span>
                 <MemberIcon name="arrow-right" size={15} />
               </button>
             ) : quiz.phase === "upcoming" ? (
               <span className={styles.upcomingBadge}>
-                Opens {new Date(quiz.starts_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST
+                Opens{" "}
+                {new Date(quiz.starts_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}{" "}
+                IST
               </span>
             ) : (
               <span className={styles.endedBadge}>This quiz has closed.</span>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal */}
+      {confirmSubmit && (
+        <div
+          className={styles.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-submit-title"
+        >
+          <div className={styles.modalCard}>
+            <h2 id="confirm-submit-title" className={styles.modalTitle}>
+              Submit Final Answers?
+            </h2>
+            <p className={styles.modalText}>
+              You have answered <strong>{answeredCount}</strong> of{" "}
+              <strong>{questions.length}</strong> questions.
+              {skippedCount > 0 && (
+                <>
+                  {" "}
+                  <strong>
+                    {skippedCount} {skippedCount === 1 ? "question is" : "questions are"} unanswered
+                  </strong>{" "}
+                  and will be marked incorrect.
+                </>
+              )}{" "}
+              You cannot retake this quiz once submitted.
+            </p>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                disabled={submitting}
+                onClick={() => setConfirmSubmit(false)}
+              >
+                Review Answers
+              </button>
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                disabled={submitting}
+                onClick={() => void handleSubmit()}
+              >
+                {submitting ? "Submitting…" : "Confirm & Submit"}
+              </button>
+            </div>
           </div>
         </div>
       )}

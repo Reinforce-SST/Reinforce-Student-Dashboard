@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   api,
   type AdminQuizSummary,
@@ -16,6 +16,15 @@ import MemberIcon from "@/components/dashboard/MemberIcon";
 import PaginationBar from "@/components/dashboard/PaginationBar";
 import styles from "./AdminQuizzes.module.css";
 
+const LETTERS = ["A", "B", "C", "D", "E", "F"];
+
+const SAMPLE_CSV = [
+  "prompt,option_a,option_b,option_c,option_d,correct,explanation",
+  "Which mechanism allows Transformers to weigh token relationships in parallel?,Self-Attention,Recurrent Gates,Max Pooling,Batch Norm,A,Self-attention computes pairwise token weights in parallel.",
+  "What is the time complexity of standard scaled dot-product attention in sequence length N?,O(N),O(N log N),O(N^2),O(1),C,Each token attends to every other token giving O(N^2).",
+  "Which loss function is standard for multi-class classification?,Mean Squared Error,Cross-Entropy Loss,Huber Loss,Triplet Margin,B,Cross-entropy measures divergence from the one-hot target distribution.",
+].join("\n");
+
 const EMPTY_QUESTION = (): QuizQuestionInput => ({
   prompt: "",
   options: ["", "", "", ""],
@@ -23,23 +32,20 @@ const EMPTY_QUESTION = (): QuizQuestionInput => ({
   explanation: "",
 });
 
-/** Convert Date to local datetime-local input value in IST (+05:30). */
 function toISTInput(date: Date): string {
   const ist = new Date(date.getTime() + 5.5 * 60 * 60 * 1000);
   return ist.toISOString().slice(0, 16);
 }
 
-/** Parse datetime-local input as IST and return ISO UTC string. */
 function istInputToISO(value: string): string {
   if (!value) return "";
   return new Date(`${value}:00+05:30`).toISOString();
 }
 
-/** Compute upcoming Monday 00:00 IST -> Sunday 23:59 IST. */
 function nextWeekISTWindow(): { start: string; end: string } {
   const now = new Date();
   const istNow = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
-  const day = istNow.getUTCDay(); // 0=Sun, 1=Mon...
+  const day = istNow.getUTCDay();
   const daysUntilMon = day === 0 ? 1 : 8 - day;
   const mon = new Date(
     Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() + daysUntilMon, 0, 0)
@@ -53,16 +59,44 @@ function nextWeekISTWindow(): { start: string; end: string } {
   };
 }
 
+function formatISTRange(startIso: string, endIso: string): string {
+  const fmt = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  try {
+    return `${fmt.format(new Date(startIso))} – ${fmt.format(new Date(endIso))} IST`;
+  } catch {
+    return `${startIso} – ${endIso}`;
+  }
+}
+
+function initialsOf(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join("")
+    .toUpperCase() || "S";
+}
+
+type AdminFilter = "all" | "live" | "upcoming" | "draft" | "ended" | "archived";
+
 export default function AdminQuizzesClient() {
   const { user, loading: authLoading } = useAuth();
   const { isAdmin } = useAdminMode();
 
   const [quizzes, setQuizzes] = useState<AdminQuizSummary[]>([]);
+  const [filter, setFilter] = useState<AdminFilter>("all");
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // View mode: list | editor | analytics
   const [mode, setMode] = useState<"list" | "editor" | "analytics">("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [hasAttempts, setHasAttempts] = useState(false);
@@ -83,7 +117,7 @@ export default function AdminQuizzesClient() {
   const [questions, setQuestions] = useState<QuizQuestionInput[]>([EMPTY_QUESTION()]);
   const [saving, setSaving] = useState(false);
 
-  // Bulk import state (kept outside <form>)
+  // Bulk import state (outside <form>)
   const [showImport, setShowImport] = useState(false);
   const [importFormat, setImportFormat] = useState<"json" | "csv">("csv");
   const [importText, setImportText] = useState("");
@@ -114,6 +148,33 @@ export default function AdminQuizzesClient() {
       void loadQuizzes();
     }
   }, [authLoading, user, isAdmin, loadQuizzes]);
+
+  const kpis = useMemo(() => {
+    const live = quizzes.filter((q) => q.phase === "live").length;
+    const submissions = quizzes.reduce((s, q) => s + q.submitted_count, 0);
+    const withAvg = quizzes.filter((q) => q.average_score !== null && q.average_score !== undefined);
+    const avgPct =
+      withAvg.length > 0
+        ? Math.round(
+            (withAvg.reduce(
+              (s, q) => s + ((q.average_score || 0) / Math.max(1, q.question_count)),
+              0
+            ) /
+              withAvg.length) *
+              100
+          )
+        : null;
+    return { total: quizzes.length, live, submissions, avgPct };
+  }, [quizzes]);
+
+  const filteredQuizzes = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return quizzes.filter((quiz) => {
+      if (filter !== "all" && quiz.phase !== filter) return false;
+      if (q && !`${quiz.title} ${quiz.topic}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [quizzes, filter, search]);
 
   const openNewQuiz = async () => {
     setError(null);
@@ -240,7 +301,9 @@ export default function AdminQuizzesClient() {
           starts_at: istInputToISO(startsAt),
           ends_at: istInputToISO(endsAt),
           status,
-          ...(hasAttempts ? {} : { points_per_question: pointsPerQuestion, questions: cleanedQuestions }),
+          ...(hasAttempts
+            ? {}
+            : { points_per_question: pointsPerQuestion, questions: cleanedQuestions }),
           time_limit_minutes: parsedLimit,
           clear_time_limit: parsedLimit === null,
           reveal_answers: revealAnswers,
@@ -264,7 +327,11 @@ export default function AdminQuizzesClient() {
           admin_only: adminOnly,
           questions: cleanedQuestions,
         });
-        setSuccess("Quiz created and linked event published!");
+        setSuccess(
+          adminOnly
+            ? "Admin-only test quiz created! Open Preview or /dashboard/quizzes to try it."
+            : "Quiz created and linked event published!"
+        );
       }
       setMode("list");
       await loadQuizzes();
@@ -370,16 +437,15 @@ export default function AdminQuizzesClient() {
         <div>
           <h1 className={styles.title}>Weekly Quizzes Console</h1>
           <p className={styles.subtitle}>
-            Schedule weekly 10-question quizzes, auto-publish club events, and track participation.
+            Upload questions, schedule weekly drops, sync club events, and track student accuracy.
           </p>
         </div>
         <div className={styles.btnRow}>
-          {mode !== "list" && (
+          {mode !== "list" ? (
             <button type="button" className={styles.secondaryBtn} onClick={() => setMode("list")}>
-              <MemberIcon name="chevron-left" size={15} /> Back to List
+              <MemberIcon name="chevron-left" size={14} /> Back to Quizzes
             </button>
-          )}
-          {mode === "list" && (
+          ) : (
             <button type="button" className={styles.primaryBtn} onClick={() => void openNewQuiz()}>
               <MemberIcon name="plus" size={15} /> Schedule Weekly Quiz
             </button>
@@ -387,108 +453,186 @@ export default function AdminQuizzesClient() {
         </div>
       </div>
 
-      {error && <div className={`${styles.notice} ${styles.noticeError}`}>{error}</div>}
-      {success && <div className={`${styles.notice} ${styles.noticeSuccess}`}>{success}</div>}
+      {error && (
+        <div className={`${styles.notice} ${styles.noticeError}`}>
+          <MemberIcon name="alert-circle" size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+      {success && (
+        <div className={`${styles.notice} ${styles.noticeSuccess}`}>
+          <MemberIcon name="check-circle" size={16} />
+          <span>{success}</span>
+        </div>
+      )}
 
       {/* MODE 1: LIST */}
       {mode === "list" && (
-        <div className={styles.quizList}>
-          {loading ? (
-            <div className={styles.panel}>Loading quizzes…</div>
-          ) : quizzes.length === 0 ? (
-            <div className={styles.panel}>
-              No quizzes yet. Click <strong>Schedule Weekly Quiz</strong> to create Week 1!
+        <>
+          <div className={styles.kpiGrid}>
+            <div className={styles.kpiCard}>
+              <span className={styles.kpiLabel}>Total Quizzes</span>
+              <span className={styles.kpiValue}>{kpis.total}</span>
             </div>
-          ) : (
-            quizzes.map((quiz) => (
-              <div key={quiz.id} className={styles.quizRow}>
-                <div className={styles.quizMeta}>
-                  <div className={styles.quizTitleRow}>
-                    <strong style={{ color: "#fff", fontSize: "1rem" }}>{quiz.title}</strong>
-                    <span
-                      className={`${styles.badge} ${
-                        quiz.phase === "live"
-                          ? styles.badgeLive
-                          : quiz.phase === "ended"
-                          ? styles.badgeDone
-                          : ""
+            <div className={styles.kpiCard}>
+              <span className={styles.kpiLabel}>Live Now</span>
+              <span className={`${styles.kpiValue} ${styles.kpiBrand}`}>{kpis.live}</span>
+            </div>
+            <div className={styles.kpiCard}>
+              <span className={styles.kpiLabel}>Total Submissions</span>
+              <span className={styles.kpiValue}>{kpis.submissions}</span>
+            </div>
+            <div className={styles.kpiCard}>
+              <span className={styles.kpiLabel}>Avg Accuracy</span>
+              <span className={`${styles.kpiValue} ${styles.kpiBrand}`}>
+                {kpis.avgPct !== null ? `${kpis.avgPct}%` : "—"}
+              </span>
+            </div>
+          </div>
+
+          <div className={styles.toolbar}>
+            <div className={styles.filterTabs}>
+              {(["all", "live", "upcoming", "draft", "ended", "archived"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={`${styles.tabBtn} ${filter === tab ? styles.tabActive : ""}`}
+                  onClick={() => setFilter(tab)}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+            <input
+              type="search"
+              className={styles.searchInput}
+              placeholder="Search by week or topic…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          <div className={styles.quizList}>
+            {loading ? (
+              <div className={styles.emptyPanel}>Loading quizzes…</div>
+            ) : filteredQuizzes.length === 0 ? (
+              <div className={styles.emptyPanel}>
+                No quizzes match this filter. Click <strong>Schedule Weekly Quiz</strong> to create one.
+              </div>
+            ) : (
+              filteredQuizzes.map((quiz) => (
+                <div key={quiz.id} className={styles.quizRow}>
+                  <div className={styles.quizRowLeft}>
+                    <div
+                      className={`${styles.weekBox} ${
+                        quiz.phase === "live" ? styles.weekBoxLive : ""
                       }`}
                     >
-                      {quiz.phase}
-                    </span>
-                    {quiz.admin_only && (
-                      <span className={styles.badge} style={{ color: "#f59e0b", borderColor: "rgba(245,158,11,0.45)" }}>
-                        Admin Only
+                      <span className={styles.weekLabel}>WK</span>
+                      <span className={styles.weekNum}>
+                        {String(quiz.week_number).padStart(2, "0")}
                       </span>
-                    )}
-                    {quiz.announced_at && (
-                      <span className={styles.badge}>Discord Announced</span>
-                    )}
+                    </div>
+                    <div className={styles.quizMeta}>
+                      <div className={styles.quizTitleRow}>
+                        <span className={styles.quizTitleText}>{quiz.title}</span>
+                        <span
+                          className={`${styles.badge} ${
+                            quiz.phase === "live"
+                              ? styles.badgeLive
+                              : quiz.phase === "ended"
+                              ? styles.badgeDone
+                              : ""
+                          }`}
+                        >
+                          {quiz.phase}
+                        </span>
+                        {quiz.admin_only && (
+                          <span className={`${styles.badge} ${styles.badgeAdmin}`}>
+                            <MemberIcon name="shield" size={10} /> Admin Only
+                          </span>
+                        )}
+                        {quiz.announced_at && (
+                          <span className={styles.badge}>
+                            <MemberIcon name="discord" size={10} /> Announced
+                          </span>
+                        )}
+                      </div>
+                      <span className={styles.quizTopicText}>Topic: {quiz.topic}</span>
+                      <div className={styles.quizSubMeta}>
+                        <span>{formatISTRange(quiz.starts_at, quiz.ends_at)}</span>
+                        <span>·</span>
+                        <span>{quiz.question_count} Qs</span>
+                        <span>·</span>
+                        <span>
+                          {quiz.submitted_count}/{quiz.attempt_count} submitted
+                        </span>
+                        {quiz.average_score !== null && quiz.average_score !== undefined && (
+                          <>
+                            <span>·</span>
+                            <span>
+                              Avg {quiz.average_score}/{quiz.question_count}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <div style={{ color: "#e5b731", fontSize: "0.88rem", fontWeight: 600 }}>
-                    Topic: {quiz.topic}
-                  </div>
-                  <div style={{ color: "#9ca3af", fontSize: "0.82rem" }}>
-                    {quiz.question_count} questions · {quiz.submitted_count}/{quiz.attempt_count} submitted
-                    {quiz.average_score !== null && quiz.average_score !== undefined
-                      ? ` · Avg ${quiz.average_score}/${quiz.question_count}`
-                      : ""}
-                    {quiz.time_limit_minutes ? ` · ${quiz.time_limit_minutes}m timer` : " · Untimed"}
-                  </div>
-                </div>
 
-                <div className={styles.btnRow}>
-                  <Link href={`/dashboard/quizzes/${quiz.id}`} className={styles.secondaryBtn}>
-                    <MemberIcon name="eye" size={14} /> Preview
-                  </Link>
-                  <button
-                    type="button"
-                    className={styles.secondaryBtn}
-                    onClick={() => void openAnalytics(quiz.id)}
-                  >
-                    <MemberIcon name="leaderboard" size={14} /> Analytics
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.secondaryBtn}
-                    onClick={() => void openEditQuiz(quiz.id)}
-                  >
-                    <MemberIcon name="edit" size={14} /> Edit
-                  </button>
-                  {quiz.status === "scheduled" && (
+                  <div className={styles.btnRow}>
+                    <Link href={`/dashboard/quizzes/${quiz.id}`} className={styles.secondaryBtn}>
+                      <MemberIcon name="eye" size={14} /> Open
+                    </Link>
                     <button
                       type="button"
                       className={styles.secondaryBtn}
-                      onClick={() => void handleAnnounce(quiz.id)}
+                      onClick={() => void openAnalytics(quiz.id)}
                     >
-                      <MemberIcon name="discord" size={14} /> Announce
+                      <MemberIcon name="leaderboard" size={14} /> Analytics
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className={styles.dangerBtn}
-                    onClick={() => void handleDelete(quiz)}
-                  >
-                    <MemberIcon name="trash" size={14} />
-                  </button>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      onClick={() => void openEditQuiz(quiz.id)}
+                    >
+                      <MemberIcon name="edit" size={14} /> Edit
+                    </button>
+                    {quiz.status === "scheduled" && (
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={() => void handleAnnounce(quiz.id)}
+                      >
+                        <MemberIcon name="discord" size={14} /> Announce
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.dangerBtn}
+                      onClick={() => void handleDelete(quiz)}
+                      title={quiz.attempt_count > 0 ? "Archive quiz" : "Delete quiz"}
+                    >
+                      <MemberIcon name="trash" size={14} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))
-          )}
-        </div>
+              ))
+            )}
+          </div>
+        </>
       )}
 
       {/* MODE 2: EDITOR */}
       {mode === "editor" && (
         <>
-          {/* Bulk Importer sits outside <form> to avoid nested form submissions */}
+          {/* Bulk Importer outside <form> to avoid nested form submissions */}
           {!hasAttempts && (
             <div className={styles.panel}>
-              <div className={styles.topBar}>
+              <div className={styles.panelHeader}>
                 <div>
-                  <h2 className={styles.sectionHeading}>Bulk Question Upload (CSV / JSON)</h2>
+                  <h2 className={styles.sectionHeading}>Bulk Question Importer (CSV / JSON)</h2>
                   <p className={styles.subtitle}>
-                    Upload a CSV (`prompt,option_a,option_b,option_c,option_d,correct,explanation`) or JSON array to populate questions instantly.
+                    Paste or upload a CSV/JSON file to populate all 10 questions in one click.
                   </p>
                 </div>
                 <button
@@ -504,22 +648,41 @@ export default function AdminQuizzesClient() {
                   <div className={styles.btnRow}>
                     <select
                       className={styles.select}
-                      style={{ width: "160px" }}
+                      style={{ width: "150px" }}
                       value={importFormat}
                       onChange={(e) => setImportFormat(e.target.value as "json" | "csv")}
                     >
                       <option value="csv">CSV Format</option>
                       <option value="json">JSON Format</option>
                     </select>
-                    <input type="file" accept=".csv,.json,.txt" onChange={handleFileUpload} />
+                    <label className={styles.fileUploadLabel}>
+                      <MemberIcon name="download" size={14} />
+                      <span>Choose .csv / .json file</span>
+                      <input
+                        type="file"
+                        accept=".csv,.json,.txt"
+                        className={styles.hiddenInput}
+                        onChange={handleFileUpload}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      onClick={() => {
+                        setImportFormat("csv");
+                        setImportText(SAMPLE_CSV);
+                      }}
+                    >
+                      Load Sample CSV
+                    </button>
                   </div>
                   <textarea
                     className={styles.textarea}
-                    style={{ minHeight: "130px", fontFamily: "monospace" }}
+                    style={{ minHeight: "130px", fontFamily: "var(--font-mono, monospace)" }}
                     placeholder={
                       importFormat === "csv"
-                        ? "prompt,option_a,option_b,option_c,option_d,correct,explanation\nWhat does MLP stand for?,Multi-Layer Perceptron,Matrix Linear Path,Max Loss Pool,Mean Layer Pass,A,MLPs stack dense layers."
-                        : '[{"prompt":"What does MLP stand for?","options":["Multi-Layer Perceptron","Matrix Linear Path","Max Loss Pool","Mean Layer Pass"],"correct_option_index":0,"explanation":"MLPs stack dense layers."}]'
+                        ? "prompt,option_a,option_b,option_c,option_d,correct,explanation"
+                        : '[{"prompt":"...","options":["A","B","C","D"],"correct_option_index":0,"explanation":"..."}]'
                     }
                     value={importText}
                     onChange={(e) => setImportText(e.target.value)}
@@ -531,7 +694,7 @@ export default function AdminQuizzesClient() {
                       disabled={importing || !importText.trim()}
                       onClick={() => void handleBulkImport()}
                     >
-                      {importing ? "Parsing…" : "Parse & Load Questions"}
+                      {importing ? "Parsing…" : "Parse & Populate Questions"}
                     </button>
                   </div>
                 </div>
@@ -539,280 +702,352 @@ export default function AdminQuizzesClient() {
             </div>
           )}
 
-          <form className={styles.panel} onSubmit={handleSave}>
-            <div className={styles.topBar}>
-              <h2 className={styles.sectionHeading}>
-                {editingId ? `Edit ${title || "Quiz"}` : `Create Week ${weekNumber} Quiz`}
-              </h2>
-              <div className={styles.btnRow}>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  onClick={() => {
-                    const now = new Date();
-                    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-                    setStartsAt(toISTInput(now));
-                    setEndsAt(toISTInput(tomorrow));
-                  }}
-                >
-                  <MemberIcon name="clock" size={14} /> Start Now (24h Test)
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  onClick={() => {
-                    const win = nextWeekISTWindow();
-                    setStartsAt(win.start);
-                    setEndsAt(win.end);
-                  }}
-                >
-                  <MemberIcon name="calendar" size={14} /> Set Next Mon–Sun (IST)
-                </button>
-              </div>
-            </div>
-
-            <div className={styles.formGrid}>
-              <div className={styles.field}>
-                <label className={styles.label}>Week Number</label>
-                <input
-                  type="number"
-                  min={1}
-                  className={styles.input}
-                  value={weekNumber}
-                  onChange={(e) => {
-                    const next = Math.max(1, Number(e.target.value) || 1);
-                    setWeekNumber(next);
-                    if (!editingId) setTitle(`Week ${next} Quiz`);
-                  }}
-                  required
-                />
-              </div>
-              <div className={styles.field}>
-                <label className={styles.label}>Quiz Title</label>
-                <input
-                  type="text"
-                  className={styles.input}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={`Week ${weekNumber} Quiz`}
-                  required
-                />
-              </div>
-              <div className={styles.field}>
-                <label className={styles.label}>Topic of the Week</label>
-                <input
-                  type="text"
-                  className={styles.input}
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  placeholder="e.g., Transformers & Attention"
-                  required
-                />
-              </div>
-              <div className={styles.field}>
-                <label className={styles.label}>Status</label>
-                <select
-                  className={styles.select}
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as QuizStatus)}
-                >
-                  <option value="scheduled">Scheduled (Publishes Event)</option>
-                  <option value="draft">Draft (Hidden)</option>
-                  <option value="archived">Archived</option>
-                </select>
-              </div>
-            </div>
-
-            <div className={styles.field}>
-              <label className={styles.label}>Description (optional)</label>
-              <textarea
-                className={styles.textarea}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Short overview shown on the event card, quiz page, and Discord announcement."
-              />
-            </div>
-
-            <div className={styles.formGrid}>
-              <div className={styles.field}>
-                <label className={styles.label}>Starts At (IST)</label>
-                <input
-                  type="datetime-local"
-                  className={styles.input}
-                  value={startsAt}
-                  onChange={(e) => setStartsAt(e.target.value)}
-                  required
-                />
-              </div>
-              <div className={styles.field}>
-                <label className={styles.label}>Ends At (IST)</label>
-                <input
-                  type="datetime-local"
-                  className={styles.input}
-                  value={endsAt}
-                  onChange={(e) => setEndsAt(e.target.value)}
-                  required
-                />
-              </div>
-              <div className={styles.field}>
-                <label className={styles.label}>Optional Timer (minutes, blank = untimed)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={240}
-                  className={styles.input}
-                  value={timeLimit}
-                  onChange={(e) => setTimeLimit(e.target.value)}
-                  placeholder="Untimed"
-                />
-              </div>
-              <div className={styles.field}>
-                <label className={styles.label}>Reveal Answers</label>
-                <select
-                  className={styles.select}
-                  value={revealAnswers}
-                  onChange={(e) => setRevealAnswers(e.target.value as QuizRevealPolicy)}
-                >
-                  <option value="on_submit">Immediately on Submit (Default)</option>
-                  <option value="after_close">After Quiz Closes</option>
-                </select>
-              </div>
-            </div>
-
-            <label className={styles.checkboxRow}>
-              <input
-                type="checkbox"
-                checked={shuffleQuestions}
-                onChange={(e) => setShuffleQuestions(e.target.checked)}
-              />
-              <span>Shuffle question order per student</span>
-            </label>
-
-            <label className={styles.checkboxRow}>
-              <input
-                type="checkbox"
-                checked={adminOnly}
-                onChange={(e) => setAdminOnly(e.target.checked)}
-              />
-              <span>Admin-only (testing mode — hides quiz &amp; event from students and skips auto Discord announcement)</span>
-            </label>
-
-            {/* Questions Editor */}
-            <div className={styles.topBar}>
-              <h3 className={styles.sectionHeading}>
-                Questions ({questions.length}) {hasAttempts ? "— Locked (attempts exist)" : ""}
-              </h3>
-              {!hasAttempts && (
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  onClick={() => setQuestions((prev) => [...prev, EMPTY_QUESTION()])}
-                >
-                  <MemberIcon name="plus" size={14} /> Add Question
-                </button>
-              )}
-            </div>
-
-            {questions.map((q, qIdx) => (
-              <div key={qIdx} className={styles.questionCard}>
-                <div className={styles.topBar}>
-                  <strong style={{ color: "#e5b731", fontSize: "0.86rem" }}>
-                    Question {qIdx + 1}
-                  </strong>
-                  {!hasAttempts && questions.length > 1 && (
-                    <button
-                      type="button"
-                      className={styles.dangerBtn}
-                      onClick={() =>
-                        setQuestions((prev) => prev.filter((_, i) => i !== qIdx))
-                      }
-                    >
-                      Remove
-                    </button>
-                  )}
+          <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            {/* Card 1: Metadata & Schedule */}
+            <div className={styles.panel}>
+              <div className={styles.panelHeader}>
+                <h2 className={styles.sectionHeading}>
+                  {editingId ? `Edit ${title || "Quiz"}` : `Schedule Week ${weekNumber} Quiz`}
+                </h2>
+                <div className={styles.btnRow}>
+                  <button
+                    type="button"
+                    className={styles.secondaryBtn}
+                    onClick={() => {
+                      const now = new Date();
+                      const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+                      setStartsAt(toISTInput(now));
+                      setEndsAt(toISTInput(tomorrow));
+                    }}
+                  >
+                    <MemberIcon name="clock" size={14} /> Start Now (24h Test)
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.secondaryBtn}
+                    onClick={() => {
+                      const win = nextWeekISTWindow();
+                      setStartsAt(win.start);
+                      setEndsAt(win.end);
+                    }}
+                  >
+                    <MemberIcon name="calendar" size={14} /> Next Mon–Sun (IST)
+                  </button>
                 </div>
+              </div>
 
+              <div className={styles.formGrid}>
+                <div className={styles.field}>
+                  <label className={styles.label}>Week Number</label>
+                  <input
+                    type="number"
+                    min={1}
+                    className={styles.input}
+                    value={weekNumber}
+                    onChange={(e) => {
+                      const next = Math.max(1, Number(e.target.value) || 1);
+                      setWeekNumber(next);
+                      if (!editingId) setTitle(`Week ${next} Quiz`);
+                    }}
+                    required
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Quiz Title</label>
+                  <input
+                    type="text"
+                    className={styles.input}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={`Week ${weekNumber} Quiz`}
+                    required
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Topic of the Week</label>
+                  <input
+                    type="text"
+                    className={styles.input}
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                    placeholder="e.g., Transformers & Attention"
+                    required
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Status</label>
+                  <select
+                    className={styles.select}
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as QuizStatus)}
+                  >
+                    <option value="scheduled">Scheduled (Active in Window)</option>
+                    <option value="draft">Draft (Hidden)</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className={styles.field}>
+                <label className={styles.label}>Description (optional)</label>
                 <textarea
                   className={styles.textarea}
-                  placeholder="Enter question prompt…"
-                  value={q.prompt}
-                  disabled={hasAttempts}
-                  onChange={(e) =>
-                    setQuestions((prev) =>
-                      prev.map((item, i) =>
-                        i === qIdx ? { ...item, prompt: e.target.value } : item
-                      )
-                    )
-                  }
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Short overview shown on the event card, quiz page, and Discord announcement."
                 />
+              </div>
 
-                {q.options.map((opt, optIdx) => (
-                  <div key={optIdx} className={styles.optionRow}>
-                    <input
-                      type="radio"
-                      name={`correct-${qIdx}`}
-                      checked={q.correct_option_index === optIdx}
+              <div className={styles.formGrid}>
+                <div className={styles.field}>
+                  <label className={styles.label}>Starts At (IST — Custom Range)</label>
+                  <input
+                    type="datetime-local"
+                    className={styles.input}
+                    value={startsAt}
+                    onChange={(e) => setStartsAt(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Ends At (IST — Custom Range)</label>
+                  <input
+                    type="datetime-local"
+                    className={styles.input}
+                    value={endsAt}
+                    onChange={(e) => setEndsAt(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Timer (mins, blank = untimed)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={240}
+                    className={styles.input}
+                    value={timeLimit}
+                    onChange={(e) => setTimeLimit(e.target.value)}
+                    placeholder="Untimed"
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Answer Reveal</label>
+                  <select
+                    className={styles.select}
+                    value={revealAnswers}
+                    onChange={(e) => setRevealAnswers(e.target.value as QuizRevealPolicy)}
+                  >
+                    <option value="on_submit">On Submit (Default)</option>
+                    <option value="after_close">After Quiz Closes</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className={styles.toggleGrid}>
+                <div
+                  role="switch"
+                  aria-checked={shuffleQuestions}
+                  tabIndex={0}
+                  className={`${styles.toggleCard} ${
+                    shuffleQuestions ? styles.toggleCardActive : ""
+                  }`}
+                  onClick={() => setShuffleQuestions((v) => !v)}
+                  onKeyDown={(e) => {
+                    if (e.key === " " || e.key === "Enter") {
+                      e.preventDefault();
+                      setShuffleQuestions((v) => !v);
+                    }
+                  }}
+                >
+                  <div>
+                    <div className={styles.toggleTitle}>Shuffle Question Order</div>
+                    <div className={styles.toggleDesc}>
+                      Randomizes question sequence per student attempt.
+                    </div>
+                  </div>
+                  <div
+                    className={`${styles.switchTrack} ${
+                      shuffleQuestions ? styles.switchTrackOn : ""
+                    }`}
+                  >
+                    <div className={styles.switchThumb} />
+                  </div>
+                </div>
+
+                <div
+                  role="switch"
+                  aria-checked={adminOnly}
+                  tabIndex={0}
+                  className={`${styles.toggleCard} ${adminOnly ? styles.toggleCardActive : ""}`}
+                  onClick={() => setAdminOnly((v) => !v)}
+                  onKeyDown={(e) => {
+                    if (e.key === " " || e.key === "Enter") {
+                      e.preventDefault();
+                      setAdminOnly((v) => !v);
+                    }
+                  }}
+                >
+                  <div>
+                    <div className={styles.toggleTitle}>Admin-Only Testing Mode</div>
+                    <div className={styles.toggleDesc}>
+                      Hides quiz &amp; event from students and skips auto-Discord announcement.
+                    </div>
+                  </div>
+                  <div
+                    className={`${styles.switchTrack} ${adminOnly ? styles.switchTrackOn : ""}`}
+                  >
+                    <div className={styles.switchThumb} />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Card 2: Questions Studio */}
+            <div className={styles.panel}>
+              <div className={styles.panelHeader}>
+                <div>
+                  <h2 className={styles.sectionHeading}>
+                    Questions Studio ({questions.length}){" "}
+                    {hasAttempts ? "— Locked (attempts exist)" : ""}
+                  </h2>
+                  <p className={styles.subtitle}>
+                    Click the A/B/C/D letter badge next to an option to mark it as the correct answer.
+                  </p>
+                </div>
+                {!hasAttempts && (
+                  <button
+                    type="button"
+                    className={styles.secondaryBtn}
+                    onClick={() => setQuestions((prev) => [...prev, EMPTY_QUESTION()])}
+                  >
+                    <MemberIcon name="plus" size={14} /> Add Question
+                  </button>
+                )}
+              </div>
+
+              {questions.map((q, qIdx) => {
+                const isReady =
+                  q.prompt.trim().length > 0 &&
+                  q.options.filter((o) => o.trim().length > 0).length >= 2;
+                return (
+                  <div key={qIdx} className={styles.questionCard}>
+                    <div className={styles.questionTop}>
+                      <div className={styles.btnRow}>
+                        <span className={styles.questionTag}>
+                          Q{String(qIdx + 1).padStart(2, "0")}
+                        </span>
+                        <span className={`${styles.badge} ${isReady ? styles.badgeDone : ""}`}>
+                          {isReady ? "Ready" : "Draft"}
+                        </span>
+                      </div>
+                      {!hasAttempts && questions.length > 1 && (
+                        <button
+                          type="button"
+                          className={styles.dangerBtn}
+                          onClick={() =>
+                            setQuestions((prev) => prev.filter((_, i) => i !== qIdx))
+                          }
+                        >
+                          <MemberIcon name="trash" size={13} /> Remove
+                        </button>
+                      )}
+                    </div>
+
+                    <textarea
+                      className={styles.textarea}
+                      style={{ minHeight: "62px" }}
+                      placeholder="Write the question prompt…"
+                      value={q.prompt}
                       disabled={hasAttempts}
-                      title="Mark as correct option"
-                      onChange={() =>
+                      onChange={(e) =>
                         setQuestions((prev) =>
                           prev.map((item, i) =>
-                            i === qIdx ? { ...item, correct_option_index: optIdx } : item
+                            i === qIdx ? { ...item, prompt: e.target.value } : item
                           )
                         )
                       }
                     />
+
+                    <div className={styles.optionsGrid}>
+                      {q.options.map((opt, optIdx) => {
+                        const isCorrect = q.correct_option_index === optIdx;
+                        return (
+                          <div
+                            key={optIdx}
+                            className={`${styles.optionItem} ${
+                              isCorrect ? styles.optionItemCorrect : ""
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              disabled={hasAttempts}
+                              title="Mark as correct option"
+                              className={`${styles.correctToggleBtn} ${
+                                isCorrect ? styles.correctToggleBtnActive : ""
+                              }`}
+                              onClick={() =>
+                                setQuestions((prev) =>
+                                  prev.map((item, i) =>
+                                    i === qIdx ? { ...item, correct_option_index: optIdx } : item
+                                  )
+                                )
+                              }
+                            >
+                              {LETTERS[optIdx] || optIdx + 1}
+                            </button>
+                            <input
+                              type="text"
+                              className={styles.optionBareInput}
+                              placeholder={`Option ${LETTERS[optIdx] || optIdx + 1}`}
+                              value={opt}
+                              disabled={hasAttempts}
+                              onChange={(e) =>
+                                setQuestions((prev) =>
+                                  prev.map((item, i) => {
+                                    if (i !== qIdx) return item;
+                                    const nextOpts = [...item.options];
+                                    nextOpts[optIdx] = e.target.value;
+                                    return { ...item, options: nextOpts };
+                                  })
+                                )
+                              }
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+
                     <input
                       type="text"
                       className={styles.input}
-                      placeholder={`Option ${String.fromCharCode(65 + optIdx)}`}
-                      value={opt}
+                      placeholder="Optional explanation shown on answer review…"
+                      value={q.explanation || ""}
                       disabled={hasAttempts}
                       onChange={(e) =>
                         setQuestions((prev) =>
-                          prev.map((item, i) => {
-                            if (i !== qIdx) return item;
-                            const nextOpts = [...item.options];
-                            nextOpts[optIdx] = e.target.value;
-                            return { ...item, options: nextOpts };
-                          })
+                          prev.map((item, i) =>
+                            i === qIdx ? { ...item, explanation: e.target.value } : item
+                          )
                         )
                       }
                     />
-                    <span style={{ fontSize: "0.75rem", color: q.correct_option_index === optIdx ? "#4ade80" : "#6b7280" }}>
-                      {q.correct_option_index === optIdx ? "Correct" : ""}
-                    </span>
                   </div>
-                ))}
+                );
+              })}
 
-                <input
-                  type="text"
-                  className={styles.input}
-                  placeholder="Optional explanation shown on review…"
-                  value={q.explanation || ""}
-                  disabled={hasAttempts}
-                  onChange={(e) =>
-                    setQuestions((prev) =>
-                      prev.map((item, i) =>
-                        i === qIdx ? { ...item, explanation: e.target.value } : item
-                      )
-                    )
-                  }
-                />
+              <div className={styles.btnRow}>
+                <button type="submit" className={styles.primaryBtn} disabled={saving}>
+                  {saving ? "Saving…" : editingId ? "Save Changes" : "Create & Sync Event"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={() => setMode("list")}
+                >
+                  Cancel
+                </button>
               </div>
-            ))}
-
-            <div className={styles.btnRow}>
-              <button type="submit" className={styles.primaryBtn} disabled={saving}>
-                {saving ? "Saving…" : editingId ? "Save Changes" : "Create & Sync Event"}
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                onClick={() => setMode("list")}
-              >
-                Cancel
-              </button>
             </div>
           </form>
         </>
@@ -821,22 +1056,44 @@ export default function AdminQuizzesClient() {
       {/* MODE 3: ANALYTICS */}
       {mode === "analytics" && analytics && (
         <>
-          <div className={styles.panel}>
-            <h2 className={styles.sectionHeading}>
-              {analytics.title} — {analytics.topic}
-            </h2>
-            <div style={{ color: "#9ca3af", fontSize: "0.9rem" }}>
-              {analytics.submitted_attempts} submitted ({analytics.total_attempts} started) · Average score:{" "}
-              <strong style={{ color: "#e5b731" }}>
-                {analytics.average_score !== null && analytics.average_score !== undefined
-                  ? `${analytics.average_score} / ${analytics.max_score}`
-                  : "N/A"}
-              </strong>
+          <div className={styles.kpiGrid}>
+            <div className={styles.kpiCard}>
+              <span className={styles.kpiLabel}>Started</span>
+              <span className={styles.kpiValue}>{analytics.total_attempts}</span>
             </div>
+            <div className={styles.kpiCard}>
+              <span className={styles.kpiLabel}>Submitted</span>
+              <span className={`${styles.kpiValue} ${styles.kpiBrand}`}>
+                {analytics.submitted_attempts}
+              </span>
+            </div>
+            <div className={styles.kpiCard}>
+              <span className={styles.kpiLabel}>Average Score</span>
+              <span className={styles.kpiValue}>
+                {analytics.average_score !== null && analytics.average_score !== undefined
+                  ? `${analytics.average_score}/${analytics.max_score}`
+                  : "—"}
+              </span>
+            </div>
+            <div className={styles.kpiCard}>
+              <span className={styles.kpiLabel}>Completion Rate</span>
+              <span className={styles.kpiValue}>
+                {analytics.total_attempts > 0
+                  ? `${Math.round((analytics.submitted_attempts / analytics.total_attempts) * 100)}%`
+                  : "—"}
+              </span>
+            </div>
+          </div>
 
-            <h3 className={styles.sectionHeading} style={{ fontSize: "0.95rem" }}>
-              Question Accuracy
-            </h3>
+          <div className={styles.panel}>
+            <div className={styles.panelHeader}>
+              <div>
+                <h2 className={styles.sectionHeading}>
+                  {analytics.title} — {analytics.topic}
+                </h2>
+                <p className={styles.subtitle}>Per-question accuracy breakdown</p>
+              </div>
+            </div>
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
@@ -848,68 +1105,107 @@ export default function AdminQuizzesClient() {
                   </tr>
                 </thead>
                 <tbody>
-                  {analytics.question_stats.map((stat, idx) => (
-                    <tr key={stat.question_id}>
-                      <td>{idx + 1}</td>
-                      <td>{stat.prompt.slice(0, 120)}</td>
-                      <td>
-                        {stat.correct_count}/{analytics.submitted_attempts}
-                      </td>
-                      <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                          <div className={styles.barTrack}>
-                            <div
-                              className={styles.barFill}
-                              style={{ width: `${stat.accuracy_pct}%` }}
-                            />
+                  {analytics.question_stats.map((stat, idx) => {
+                    const fillClass =
+                      stat.accuracy_pct >= 70
+                        ? styles.barFillHigh
+                        : stat.accuracy_pct >= 40
+                        ? styles.barFillMid
+                        : styles.barFillLow;
+                    return (
+                      <tr key={stat.question_id}>
+                        <td style={{ fontFamily: "var(--font-mono, monospace)", color: "#8c8c96" }}>
+                          {String(idx + 1).padStart(2, "0")}
+                        </td>
+                        <td>{stat.prompt.slice(0, 120)}</td>
+                        <td>
+                          {stat.correct_count}/{analytics.submitted_attempts}
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                            <div className={styles.barTrack}>
+                              <div
+                                className={fillClass}
+                                style={{ width: `${stat.accuracy_pct}%` }}
+                              />
+                            </div>
+                            <span style={{ fontFamily: "var(--font-mono, monospace)" }}>
+                              {stat.accuracy_pct}%
+                            </span>
                           </div>
-                          <span>{stat.accuracy_pct}%</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </div>
 
           <div className={styles.panel}>
-            <h3 className={styles.sectionHeading} style={{ fontSize: "0.95rem" }}>
-              Participants ({analytics.participants.length})
-            </h3>
+            <div className={styles.panelHeader}>
+              <h3 className={styles.sectionHeading}>
+                Participants ({analytics.participants.length})
+              </h3>
+            </div>
             {analytics.participants.length === 0 ? (
-              <div style={{ color: "#9ca3af", fontSize: "0.88rem" }}>No attempts yet.</div>
+              <div className={styles.emptyPanel}>No attempts recorded yet.</div>
             ) : (
               <>
                 <div className={styles.tableWrap}>
                   <table className={styles.table}>
                     <thead>
                       <tr>
+                        <th>#</th>
                         <th>Student</th>
                         <th>Status</th>
                         <th>Score</th>
-                        <th>Merit Points</th>
+                        <th>Merit Awarded</th>
                       </tr>
                     </thead>
                     <tbody>
                       {analytics.participants
                         .slice((analyticsPage - 1) * PAGE_SIZE, analyticsPage * PAGE_SIZE)
-                        .map((p) => (
+                        .map((p, i) => (
                           <tr key={p.user_id}>
-                            <td>
-                              <div>{p.full_name}</div>
-                              {p.email && (
-                                <div style={{ fontSize: "0.78rem", color: "#9ca3af" }}>{p.email}</div>
-                              )}
+                            <td style={{ fontFamily: "var(--font-mono, monospace)", color: "#8c8c96" }}>
+                              {(analyticsPage - 1) * PAGE_SIZE + i + 1}
                             </td>
-                            <td>{p.status}</td>
                             <td>
+                              <div className={styles.studentCell}>
+                                <span className={styles.avatarDot}>{initialsOf(p.full_name)}</span>
+                                <div>
+                                  <div style={{ fontWeight: 700 }}>{p.full_name}</div>
+                                  {p.email && (
+                                    <div style={{ fontSize: "0.75rem", color: "#8c8c96" }}>
+                                      {p.email}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <span
+                                className={`${styles.badge} ${
+                                  p.status === "submitted" ? styles.badgeDone : styles.badgeLive
+                                }`}
+                              >
+                                {p.status}
+                              </span>
+                            </td>
+                            <td style={{ fontFamily: "var(--font-mono, monospace)", fontWeight: 700 }}>
                               {p.score !== null && p.score !== undefined
                                 ? `${p.score}/${p.max_score}`
                                 : "—"}
                             </td>
-                            <td style={{ color: "#e5b731", fontWeight: 700 }}>
-                              +{p.points_awarded}
+                            <td
+                              style={{
+                                fontFamily: "var(--font-mono, monospace)",
+                                color: "var(--brand, #e5b731)",
+                                fontWeight: 800,
+                              }}
+                            >
+                              +{p.points_awarded} pts
                             </td>
                           </tr>
                         ))}
