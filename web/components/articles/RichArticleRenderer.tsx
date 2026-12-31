@@ -116,15 +116,19 @@ const components: Components = {
       {children}
     </a>
   ),
-  img: ({ src, alt, title }) => (
-    // eslint-disable-next-line @next/next/no-img-element -- authors link images from arbitrary hosts.
-    <img
-      src={typeof src === "string" ? src : undefined}
-      alt={alt ?? ""}
-      title={title}
-      loading="lazy"
-    />
-  ),
+  img: ({ src, alt, title }) => {
+    const cleanSrc = typeof src === "string" ? src.trim() : "";
+    if (!cleanSrc) return null;
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- authors link images from arbitrary hosts.
+      <img
+        src={cleanSrc}
+        alt={alt ?? ""}
+        title={title}
+        loading="lazy"
+      />
+    );
+  },
   table: ({ children }) => (
     <div className={styles.tableScroll}>
       <table>{children}</table>
