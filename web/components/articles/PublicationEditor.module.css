@@ -1,0 +1,365 @@
+.page {
+  width: min(var(--page), 100%);
+  margin: 0 auto;
+  padding: 5.5rem var(--gutter) 4rem;
+}
+
+.topBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.heading {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 3.6vw, 2.8rem);
+  font-weight: 400;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.tabBtn {
+  padding: 0.45rem 0.95rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-2);
+  color: var(--ink-2);
+  font-size: 0.88rem;
+  transition: all 140ms ease;
+}
+
+.tabBtnActive {
+  background: var(--brand);
+  color: var(--black);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+
+.gateCard {
+  max-width: 520px;
+  margin: 3rem auto;
+  padding: 2rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  text-align: center;
+}
+
+.gateCard h2 {
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  font-weight: 400;
+  margin-bottom: 0.65rem;
+}
+
+.gateCard p {
+  color: var(--ink-2);
+  margin-bottom: 1.25rem;
+}
+
+.primaryBtn,
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.6rem 1.15rem;
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: opacity 140ms ease, border-color 140ms ease;
+}
+
+.primaryBtn {
+  background: var(--brand);
+  color: var(--black);
+}
+
+.primaryBtn:hover:not(:disabled) {
+  background: var(--brand-hi);
+}
+
+.secondaryBtn {
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line-2);
+}
+
+.secondaryBtn:hover:not(:disabled) {
+  border-color: var(--brand-line);
+}
+
+.primaryBtn:disabled,
+.secondaryBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.notice {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius);
+  margin-bottom: 1.1rem;
+  font-size: 0.9rem;
+}
+
+.errorNotice {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+
+.successNotice {
+  background: var(--brand-wash);
+  border: 1px solid var(--brand-line);
+  color: var(--brand-hi);
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  max-width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  padding: 0.62rem 0.8rem;
+  color: var(--ink);
+  font-size: 0.94rem;
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.researchBox {
+  padding: 1rem 1.15rem;
+  margin-bottom: 1rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--brand-line);
+  background: rgba(229, 183, 49, 0.04);
+}
+
+.researchHint {
+  font-size: 0.84rem;
+  color: var(--ink-2);
+  margin-bottom: 0.85rem;
+}
+
+.coverRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.coverPreview {
+  max-height: 180px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-2);
+  margin-top: 0.6rem;
+}
+
+.editorShell {
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+  margin-top: 1rem;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.toolGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.toolBtn {
+  padding: 0.32rem 0.58rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  transition: all 120ms ease;
+}
+
+.toolBtn:hover {
+  background: var(--surface-3);
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
+.viewSwitch {
+  display: inline-flex;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.viewSwitch button {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.76rem;
+  color: var(--ink-3);
+}
+
+.viewSwitch button[data-active="true"] {
+  background: var(--brand);
+  color: var(--black);
+  font-weight: 600;
+}
+
+.panes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 460px;
+}
+
+.panesSingle {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-height: 460px;
+}
+
+.editorTextarea {
+  width: 100%;
+  min-height: 460px;
+  padding: 1rem 1.15rem;
+  background: #121212;
+  color: var(--ink);
+  border: 0;
+  border-right: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.editorTextarea:focus {
+  outline: none;
+}
+
+.previewPane {
+  padding: 1rem 1.35rem;
+  max-height: 680px;
+  overflow-y: auto;
+  background: var(--surface);
+}
+
+.footerBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-top: 1.15rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.myPostsList {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.myPostCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+}
+
+.statusBadge {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  padding: 0.16rem 0.5rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-2);
+  color: var(--ink-2);
+}
+
+.statusPublished {
+  color: #86efac;
+  border-color: rgba(134, 239, 172, 0.35);
+  background: rgba(134, 239, 172, 0.08);
+}
+
+.statusPending {
+  color: var(--brand);
+  border-color: var(--brand-line);
+  background: var(--brand-wash);
+}
+
+.statusRejected {
+  color: #fca5a5;
+  border-color: rgba(252, 165, 165, 0.35);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.rejectionBox {
+  margin-top: 0.45rem;
+  font-size: 0.84rem;
+  color: #fca5a5;
+}
+
+@media (max-width: 860px) {
+  .panes {
+    grid-template-columns: 1fr;
+  }
+  .editorTextarea {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
