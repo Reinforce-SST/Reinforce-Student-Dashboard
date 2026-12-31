@@ -12,6 +12,18 @@ security = HTTPBearer(auto_error=False)
 ALLOWED_DOMAINS = ("@sst.scaler.com", "@scaler.com")
 
 
+def _secret_matches(provided: Optional[str], expected: Optional[str]) -> bool:
+    if not provided or not expected:
+        return False
+    expected_clean = expected.strip()
+    if not expected_clean:
+        return False
+    return secrets.compare_digest(
+        provided.encode("utf-8"),
+        expected_clean.encode("utf-8"),
+    )
+
+
 def _verify_credential(cred: HTTPAuthorizationCredentials) -> dict:
     if not cred:
         raise HTTPException(
@@ -21,8 +33,12 @@ def _verify_credential(cred: HTTPAuthorizationCredentials) -> dict:
 
     ensure_app()
     try:
-        # Verifies the token and decodes the user payload (allowing 60s clock skew)
-        decoded_token = auth.verify_id_token(cred.credentials, clock_skew_seconds=60)
+        # Verifies the token, revocation status, and decodes the user payload (allowing 60s clock skew)
+        decoded_token = auth.verify_id_token(
+            cred.credentials,
+            check_revoked=True,
+            clock_skew_seconds=60,
+        )
 
         # Restrict login to SST / Scaler emails
         email = (decoded_token.get("email") or "").lower().strip()
@@ -39,9 +55,20 @@ def _verify_credential(cred: HTTPAuthorizationCredentials) -> dict:
 
         return decoded_token
 
-    except auth.InvalidIdTokenError:
+    except auth.UserDisabledError:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token"
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been disabled.",
+        )
+    except (auth.RevokedIdTokenError, auth.InvalidIdTokenError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+        )
+    except auth.CertificateFetchError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service is temporarily unavailable.",
         )
 
 
@@ -52,15 +79,16 @@ def get_current_user(
     """Authenticate via Firebase ID token or internal bot secret.
 
     Fails closed: requires either a valid bot secret or verified Firebase credential.
+    Note: Internal bot identity does NOT grant global human admin privileges.
     """
     settings = get_settings()
     if x_internal_secret and settings.bot_internal_secret:
-        if secrets.compare_digest(x_internal_secret, settings.bot_internal_secret):
+        if _secret_matches(x_internal_secret, settings.bot_internal_secret):
             return {
                 "uid": "yuvi-bot",
                 "email": "bot@sst.scaler.com",
                 "is_bot": True,
-                "admin": True,
+                "admin": False,
             }
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -98,7 +126,7 @@ def verify_internal_bot_secret(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing or invalid bot secret",
         )
-    if not secrets.compare_digest(x_internal_secret, settings.bot_internal_secret):
+    if not _secret_matches(x_internal_secret, settings.bot_internal_secret):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Unauthorized internal request",

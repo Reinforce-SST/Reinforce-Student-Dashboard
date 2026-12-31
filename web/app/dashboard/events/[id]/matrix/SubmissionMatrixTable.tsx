@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import type { EventRegistration } from "@/lib/api";
 import { aggregateEventAttendees, type AggregatedTeam } from "@/lib/eventAttendees";
 import MemberIcon from "@/components/dashboard/MemberIcon";
+import { safeUrl } from "@/lib/url";
 import styles from "./SubmissionMatrix.module.css";
 
 interface SubmissionMatrixTableProps {
@@ -608,14 +609,14 @@ export default function SubmissionMatrixTable({
 
                       {/* 5. GitHub Repo */}
                       <td className={styles.td}>
-                        {row.repoUrl ? (
+                        {safeUrl(row.repoUrl) ? (
                           <a
-                            href={row.repoUrl}
+                            href={safeUrl(row.repoUrl)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             className={`${styles.linkBadge} ${styles.linkBadgeGithub}`}
-                            title={row.repoUrl}
+                            title={row.repoUrl || ""}
                           >
                             <MemberIcon name="github" size={12} />
                             <span>Repository</span>
@@ -627,14 +628,14 @@ export default function SubmissionMatrixTable({
 
                       {/* 6. Live Demo */}
                       <td className={styles.td}>
-                        {row.demoUrl ? (
+                        {safeUrl(row.demoUrl) ? (
                           <a
-                            href={row.demoUrl}
+                            href={safeUrl(row.demoUrl)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             className={`${styles.linkBadge} ${styles.linkBadgeDemo}`}
-                            title={row.demoUrl}
+                            title={row.demoUrl || ""}
                           >
                             <MemberIcon name="external" size={12} />
                             <span>Demo Link</span>
@@ -646,14 +647,14 @@ export default function SubmissionMatrixTable({
 
                       {/* 7. Slides */}
                       <td className={styles.td}>
-                        {row.slidesUrl ? (
+                        {safeUrl(row.slidesUrl) ? (
                           <a
-                            href={row.slidesUrl}
+                            href={safeUrl(row.slidesUrl)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             className={`${styles.linkBadge} ${styles.linkBadgeSlides}`}
-                            title={row.slidesUrl}
+                            title={row.slidesUrl || ""}
                           >
                             <MemberIcon name="award" size={12} />
                             <span>Slides / Deck</span>
@@ -665,14 +666,14 @@ export default function SubmissionMatrixTable({
 
                       {/* 8. Paper Link */}
                       <td className={styles.td}>
-                        {row.paperLink ? (
+                        {safeUrl(row.paperLink) ? (
                           <a
-                            href={row.paperLink}
+                            href={safeUrl(row.paperLink)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             className={`${styles.linkBadge} ${styles.linkBadgePaper}`}
-                            title={row.paperLink}
+                            title={row.paperLink || ""}
                           >
                             <MemberIcon name="book" size={12} />
                             <span>Paper / Docs</span>
@@ -842,15 +843,17 @@ export default function SubmissionMatrixTable({
                       <MemberIcon name="copy" size={12} />
                       {copiedKey === "repo" ? "Copied!" : "Copy"}
                     </button>
-                    <a
-                      href={inspectTarget.repoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.iconBtn}
-                    >
-                      <MemberIcon name="external" size={12} />
-                      Open
-                    </a>
+                    {safeUrl(inspectTarget.repoUrl) && (
+                      <a
+                        href={safeUrl(inspectTarget.repoUrl)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.iconBtn}
+                      >
+                        <MemberIcon name="external" size={12} />
+                        Open
+                      </a>
+                    )}
                   </div>
                 ) : (
                   <span className={styles.linkMissing}>Not provided</span>
@@ -873,15 +876,17 @@ export default function SubmissionMatrixTable({
                       <MemberIcon name="copy" size={12} />
                       {copiedKey === "demo" ? "Copied!" : "Copy"}
                     </button>
-                    <a
-                      href={inspectTarget.demoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.iconBtn}
-                    >
-                      <MemberIcon name="external" size={12} />
-                      Open
-                    </a>
+                    {safeUrl(inspectTarget.demoUrl) && (
+                      <a
+                        href={safeUrl(inspectTarget.demoUrl)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.iconBtn}
+                      >
+                        <MemberIcon name="external" size={12} />
+                        Open
+                      </a>
+                    )}
                   </div>
                 ) : (
                   <span className={styles.linkMissing}>Not provided</span>
@@ -904,15 +909,17 @@ export default function SubmissionMatrixTable({
                       <MemberIcon name="copy" size={12} />
                       {copiedKey === "slides" ? "Copied!" : "Copy"}
                     </button>
-                    <a
-                      href={inspectTarget.slidesUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.iconBtn}
-                    >
-                      <MemberIcon name="external" size={12} />
-                      Open
-                    </a>
+                    {safeUrl(inspectTarget.slidesUrl) && (
+                      <a
+                        href={safeUrl(inspectTarget.slidesUrl)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.iconBtn}
+                      >
+                        <MemberIcon name="external" size={12} />
+                        Open
+                      </a>
+                    )}
                   </div>
                 ) : (
                   <span className={styles.linkMissing}>Not provided</span>
@@ -935,15 +942,17 @@ export default function SubmissionMatrixTable({
                       <MemberIcon name="copy" size={12} />
                       {copiedKey === "paper" ? "Copied!" : "Copy"}
                     </button>
-                    <a
-                      href={inspectTarget.paperLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={styles.iconBtn}
-                    >
-                      <MemberIcon name="external" size={12} />
-                      Open
-                    </a>
+                    {safeUrl(inspectTarget.paperLink) && (
+                      <a
+                        href={safeUrl(inspectTarget.paperLink)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={styles.iconBtn}
+                      >
+                        <MemberIcon name="external" size={12} />
+                        Open
+                      </a>
+                    )}
                   </div>
                 ) : (
                   <span className={styles.linkMissing}>Not provided</span>

@@ -555,6 +555,11 @@ def update_contribution(
             raise ContributionError(404, "Contribution not found.")
 
         current = _load(snapshot)
+        if current.status is not ContributionStatus.APPROVED:
+            raise ContributionError(
+                409,
+                f"Cannot edit a {current.status.value} contribution record.",
+            )
         data = current.model_dump()
 
         if update_data.points is not None:
@@ -570,11 +575,13 @@ def update_contribution(
         if update_data.occurred_at is not None:
             data["occurred_at"] = update_data.occurred_at
 
-        if current.status is ContributionStatus.APPROVED:
-            data["reviewed_by"] = admin_id
-            data["reviewed_at"] = moment
+        data["reviewed_by"] = admin_id
+        data["reviewed_at"] = moment
 
-        updated_record = ContributionRecord.model_validate(data)
+        try:
+            updated_record = ContributionRecord.model_validate(data)
+        except ValidationError as exc:
+            raise ContributionError(400, f"Invalid contribution update: {exc.errors()[0].get('msg', 'validation failed')}") from None
         transaction.set(reference, updated_record.model_dump())
         return updated_record
 

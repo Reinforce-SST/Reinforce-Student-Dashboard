@@ -49,6 +49,13 @@ def consume_link(transaction, db, token, user, now=None):
 
     member_ref = db.collection("users").document(uid)
     member = member_ref.get(transaction=transaction).to_dict() or {}
+    link_ref = db.collection("discord_links").document(discord_id)
+    existing_link = link_ref.get(transaction=transaction).to_dict() or {}
+    if existing_link.get("uid") and existing_link.get("uid") != uid:
+        raise HTTPException(
+            409,
+            "This Discord account is already linked to another student account. Ask a club admin to unlink it first.",
+        )
     if member.get("email") not in (None, email):
         raise HTTPException(409, "This member record belongs to another email address.")
     old_id = str(member.get("discord_id") or "") if member.get("discord_link_version") == 1 else ""
@@ -81,6 +88,7 @@ def consume_link(transaction, db, token, user, now=None):
     if social_links:
         updated["social_links"] = social_links
     transaction.set(member_ref, updated, merge=True)
+    transaction.set(link_ref, {"uid": uid, "discord_id": discord_id, "updated_at": now_text}, merge=True)
     transaction.set(proof_ref, {"consumed_by": uid, "email": email, "consumed_at": now}, merge=True)
     return updated
 
@@ -93,6 +101,14 @@ def unlink_member(transaction, db, user, now=None):
     member = member_ref.get(transaction=transaction).to_dict()
     if not member:
         raise HTTPException(404, "User profile not found.")
+    old_discord_id = str(member.get("discord_id") or "")
+    link_ref = None
+    delete_link = False
+    if re.fullmatch(r"\d{5,25}", old_discord_id):
+        link_ref = db.collection("discord_links").document(old_discord_id)
+        existing_link = link_ref.get(transaction=transaction).to_dict() or {}
+        if existing_link.get("uid") == uid:
+            delete_link = True
     social_links = dict(member.get("social_links") or {})
     if "discord" in social_links:
         social_links["discord"] = None
@@ -100,4 +116,6 @@ def unlink_member(transaction, db, user, now=None):
                "is_verified": False, "verified_at": None, "social_links": social_links,
                "updated_at": now.isoformat()}
     transaction.set(member_ref, updates, merge=True)
+    if delete_link and link_ref is not None:
+        transaction.delete(link_ref)
     return {**member, **updates}

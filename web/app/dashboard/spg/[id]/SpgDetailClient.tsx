@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import MemberIcon from "@/components/dashboard/MemberIcon";
+import { safeUrl } from "@/lib/url";
 import { useConfirmDialog } from "@/components/dashboard/useConfirmDialog";
 import { useMember } from "@/lib/useMember";
 import { api, type IdeaSummary } from "@/lib/api";
@@ -789,9 +790,9 @@ export default function SpgDetailClient({ spgId }: { spgId: string }) {
             </button>
           )}
 
-          {spg.proposition_document_url && (
+          {safeUrl(spg.proposition_document_url) && (
             <a
-              href={spg.proposition_document_url}
+              href={safeUrl(spg.proposition_document_url)!}
               target="_blank"
               rel="noreferrer"
               className={styles.propositionLink}
@@ -1176,10 +1177,10 @@ export default function SpgDetailClient({ spgId }: { spgId: string }) {
                       )}
 
                       {/* PDF Direct Link if PDF Report */}
-                      {report.report_format === "pdf" && report.pdf_url && (
+                      {report.report_format === "pdf" && safeUrl(report.pdf_url) && (
                         <div style={{ marginTop: "4px" }}>
                           <a
-                            href={report.pdf_url}
+                            href={safeUrl(report.pdf_url)!}
                             target="_blank"
                             rel="noreferrer"
                             className={styles.propositionLink}

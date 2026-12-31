@@ -292,6 +292,7 @@ export default function AdminClient({ initialTab }: { initialTab?: AdminTab } = 
   // Submit 1: Dashboard Featured Banner
   const handleSubmitBanner = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!bannerTitle.trim() || !bannerDescription.trim()) {
       setSubmitError("Title and description are required.");
       return;
@@ -301,9 +302,9 @@ export default function AdminClient({ initialTab }: { initialTab?: AdminTab } = 
     setSubmitError(null);
 
     try {
-      const startDateObj = new Date(bannerStartDateTime);
-      const endDateObj = bannerEndDateTime ? new Date(bannerEndDateTime) : null;
-      if (Number.isNaN(startDateObj.getTime()) || (endDateObj && Number.isNaN(endDateObj.getTime()))) {
+      const startDateObj = parseDateOrIST(bannerStartDateTime);
+      const endDateObj = bannerEndDateTime ? parseDateOrIST(bannerEndDateTime) : null;
+      if (!startDateObj || Number.isNaN(startDateObj.getTime()) || (bannerEndDateTime && (!endDateObj || Number.isNaN(endDateObj.getTime())))) {
         throw new Error("Enter valid banner dates before publishing.");
       }
       if (endDateObj && endDateObj <= startDateObj) {
@@ -354,6 +355,7 @@ export default function AdminClient({ initialTab }: { initialTab?: AdminTab } = 
   // Submit Merit Award
   const handleAwardMerit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (awardLoading) return;
     if (Object.keys(selectedRecipients).length === 0) {
       setSubmitError("Select at least one member.");
       return;

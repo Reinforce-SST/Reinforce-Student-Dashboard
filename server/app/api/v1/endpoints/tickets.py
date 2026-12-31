@@ -7,7 +7,7 @@ Maintains pure UID references with zero user denormalization.
 import hashlib
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import urllib.error
 import urllib.request
@@ -88,6 +88,57 @@ def _parse_msg_timestamp(ts: Any) -> float:
 
 def _bot_endpoint(path: str) -> str:
     return settings.bot_endpoint(path)
+
+
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _to_utc_datetime(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str) and value.strip():
+        try:
+            dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+    return _now_utc()
+
+
+def _sync_bot_ticket_status(
+    ticket_id: str,
+    ticket_data: Dict[str, Any],
+    new_status: str,
+    reason: Optional[str] = None,
+) -> None:
+    """Best-effort notify YUVI bot to archive/lock or unarchive/unlock the linked Discord thread."""
+    discord_meta = ticket_data.get("discord_meta") or {}
+    thread_id = discord_meta.get("thread_id") or ticket_data.get("thread_id")
+    if not thread_id or not (settings.yuvi_bot_url and settings.bot_internal_secret):
+        return
+    payload = {
+        "ticket_id": ticket_id,
+        "thread_id": str(thread_id),
+        "status": new_status,
+        "reason": reason,
+    }
+    try:
+        req = urllib.request.Request(
+            _bot_endpoint("/tickets/status-sync"),
+            data=json.dumps(payload).encode("utf-8"),
+            headers=_bot_headers(),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5.0):
+            pass
+    except Exception as exc:
+        logger.warning(
+            "Discord status sync failed for ticket %s (status=%s): %s",
+            ticket_id,
+            new_status,
+            type(exc).__name__,
+        )
 
 
 def _bot_headers() -> Dict[str, str]:
@@ -303,26 +354,27 @@ def _verify_ticket_access(
 ) -> None:
     if is_admin:
         return
-    category = ticket_data.get("category") or TicketCategory.MISC.value
-    creator_uid = _extract_creator_uid(ticket_data)
-    identities = _identity_keys(current_user)
 
-    # Confidential reports are visible only to core admins and the creator.
-    if category in HIDDEN_CATEGORIES:
-        if not is_admin and creator_uid not in identities:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found."
-            )
-        return
-
-    # A legacy Discord ticket needs a proven reciprocal link. Resolving its
-    # creator ID through an old alias alone is not ownership proof.
+    # A legacy Discord ticket needs a proven reciprocal link — including confidential
+    # REPORT tickets. Resolving its creator ID through an old alias alone is not proof.
     if not ticket_data.get("created_by_uid"):
         raw_creator = ticket_data.get("created_by") or {}
         legacy_id = raw_creator.get("discord_id") if isinstance(raw_creator, dict) else None
         proven_id = linked_discord_id(db, current_user["uid"], current_user.get("email") or "")
         if not legacy_id or str(legacy_id) != proven_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found.")
+
+    category = ticket_data.get("category") or TicketCategory.MISC.value
+    creator_uid = _extract_creator_uid(ticket_data)
+    identities = _identity_keys(current_user)
+
+    # Confidential reports are visible only to core admins and the creator.
+    if category in HIDDEN_CATEGORIES:
+        if creator_uid not in identities:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found."
+            )
+        return
 
     # Regular tickets can be read by owner or admins
     if not is_admin and creator_uid not in identities:
@@ -629,7 +681,7 @@ def create_ticket(
 ) -> TicketDetail:
     """Create a ticket from the web dashboard. Priority is assigned to 'medium' automatically."""
     uid = current_user["uid"]
-    now = now_iso()
+    now = _now_utc()
     ticket_id = f"tkt_{uuid.uuid4().hex[:8]}"
 
     if ticket_in.category == TicketCategory.SPG_REGISTRATION:
@@ -641,6 +693,12 @@ def create_ticket(
     creator_name = creator_info["name"] or current_user.get("name") or current_user.get("full_name")
     creator_email = creator_info["email"] or current_user.get("email")
 
+    resolved_spg_id = (
+        None
+        if ticket_in.category == TicketCategory.SPG_REGISTRATION
+        else ticket_in.spg_id
+    )
+
     ticket_doc: Dict[str, Any] = {
         "id": ticket_id,
         "category": ticket_in.category.value,
@@ -648,7 +706,7 @@ def create_ticket(
         "description": ticket_in.description,
         "status": TicketStatus.OPEN.value,
         "priority": TicketPriority.MEDIUM.value,  # System default: cannot be set by user
-        "spg_id": ticket_in.spg_id,
+        "spg_id": resolved_spg_id,
         "fields": validated_fields,
         "created_by_uid": uid,
         "created_by_name": creator_name,
@@ -775,7 +833,13 @@ def post_ticket_message(
     is_admin = is_admin_user(current_user)
     _verify_ticket_access(data, current_user, is_admin)
 
-    now = now_iso()
+    if data.get("status") in (TicketStatus.CLOSED.value, TicketStatus.RESOLVED.value):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot post messages to a closed or resolved ticket.",
+        )
+
+    now = _now_utc()
     msg_id = f"msg_{uuid.uuid4().hex[:10]}"
     role = SenderRole.ADMIN if is_admin else SenderRole.USER
 
@@ -868,7 +932,18 @@ def close_ticket(
     is_admin = is_admin_user(current_user)
     _verify_ticket_access(data, current_user, is_admin)
 
-    now = now_iso()
+    if data.get("status") in (TicketStatus.CLOSED.value, TicketStatus.RESOLVED.value):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This ticket is already closed or resolved.",
+        )
+    if data.get("category") == TicketCategory.SPG_REGISTRATION.value and data.get("spg_id"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An approved SPG registration cannot be closed.",
+        )
+
+    now = _now_utc()
     updates = {
         "status": TicketStatus.CLOSED.value,
         "closed_by_uid": current_user["uid"],
@@ -877,6 +952,7 @@ def close_ticket(
         "updated_at": now,
     }
     doc_ref.update(updates)
+    _sync_bot_ticket_status(ticket_id, data, TicketStatus.CLOSED.value, payload.close_reason)
 
     refreshed = doc_ref.get().to_dict() or {}
     return _to_ticket_detail(ticket_id, refreshed)
@@ -987,7 +1063,7 @@ def update_ticket_status(
         )
 
     data = doc.to_dict() or {}
-    now = now_iso()
+    now = _now_utc()
     updates: Dict[str, Any] = {
         "status": payload.status.value,
         "updated_at": now,
@@ -1018,6 +1094,7 @@ def update_ticket_status(
         spg_service.run_in_transaction(db, update_registration)
     else:
         doc_ref.update(updates)
+    _sync_bot_ticket_status(ticket_id, data, payload.status.value, payload.close_reason)
     refreshed = doc_ref.get().to_dict() or {}
     return _to_ticket_detail(ticket_id, refreshed)
 
@@ -1285,12 +1362,19 @@ def bot_sync_message(
 ):
     """Internal webhook called by YUVI bot when a Discord thread message is created."""
     doc_ref = db.collection(TICKETS_COLLECTION).document(ticket_id)
-    if not doc_ref.get().exists:
+    doc = doc_ref.get()
+    if not doc.exists:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found."
         )
+    ticket_data = doc.to_dict() or {}
+    if ticket_data.get("status") in (TicketStatus.CLOSED.value, TicketStatus.RESOLVED.value):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot sync messages to a closed or resolved ticket.",
+        )
 
-    now = payload.timestamp or now_iso()
+    now = _to_utc_datetime(payload.timestamp) if payload.timestamp else _now_utc()
     if payload.discord_message_id:
         digest = hashlib.sha256(payload.discord_message_id.encode("utf-8")).hexdigest()
         msg_id = f"msg_discord_{digest[:24]}"

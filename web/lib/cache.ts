@@ -34,6 +34,8 @@ export class MemoryCache {
   private inFlight = new Map<string, Promise<unknown>>();
   private tagIndex = new Map<string, Set<string>>();
   private listeners = new Map<string, Set<() => void>>();
+  private keyVersions = new Map<string, number>();
+  private globalEpoch = 0;
   private maxSize: number;
   private defaultTtlMs: number;
 
@@ -122,23 +124,33 @@ export class MemoryCache {
       if (cached && !cached.isStale) {
         return cached.data;
       }
+
+      // Single-flight deduplication: if identical fetch is in-flight, await existing promise
+      const existingFlight = this.inFlight.get(key) as Promise<T> | undefined;
+      if (existingFlight) {
+        return existingFlight;
+      }
     }
 
-    // Single-flight deduplication: if identical fetch is in-flight, await existing promise
-    const existingFlight = this.inFlight.get(key) as Promise<T> | undefined;
-    if (existingFlight) {
-      return existingFlight;
-    }
+    const startEpoch = this.globalEpoch;
+    const startVersion = this.keyVersions.get(key) ?? 0;
 
+    const slot: { p: Promise<T> | null } = { p: null };
     const promise = (async () => {
       try {
         const data = await fetcher();
-        this.set(key, data, options);
+        const currentVersion = this.keyVersions.get(key) ?? 0;
+        if (this.globalEpoch === startEpoch && currentVersion === startVersion) {
+          this.set(key, data, options);
+        }
         return data;
       } finally {
-        this.inFlight.delete(key);
+        if (slot.p && this.inFlight.get(key) === slot.p) {
+          this.inFlight.delete(key);
+        }
       }
     })();
+    slot.p = promise;
 
     this.inFlight.set(key, promise as Promise<unknown>);
     return promise;
@@ -148,10 +160,17 @@ export class MemoryCache {
    * Removes a specific key and cleans up tag indexing.
    */
   delete(key: string): void {
+    this.keyVersions.set(key, (this.keyVersions.get(key) ?? 0) + 1);
     const entry = this.store.get(key);
     if (entry) {
       for (const tag of entry.tags) {
-        this.tagIndex.get(tag)?.delete(key);
+        const set = this.tagIndex.get(tag);
+        if (set) {
+          set.delete(key);
+          if (set.size === 0) {
+            this.tagIndex.delete(tag);
+          }
+        }
       }
       this.store.delete(key);
       this.notify(key);

@@ -27,6 +27,24 @@ export type AuthState = {
  */
 const AUTH_TIMEOUT_MS = 15000;
 
+function clearSessionUserCaches() {
+  try {
+    appCache.clear();
+    if (typeof window !== "undefined") {
+      for (const key of Object.keys(window.sessionStorage)) {
+        if (key.startsWith("reinforce:member:me:v1:")) {
+          window.sessionStorage.removeItem(key);
+        }
+      }
+      window.localStorage.removeItem("reinforce_admin_mode");
+    }
+  } catch {
+    // Ignore storage/cache clearing errors
+  }
+}
+
+let lastAuthenticatedUid: string | null = null;
+
 /**
  * Subscribes to Firebase auth state and keeps a fresh ID token.
  *
@@ -95,11 +113,20 @@ export function useAuth(): AuthState & { signOut: () => Promise<void> } {
           await new Promise((resolve) => setTimeout(resolve, 150));
           if (cancelled || currentRevision !== revision) return;
           if (!auth.currentUser) {
+            if (lastAuthenticatedUid !== null) {
+              lastAuthenticatedUid = null;
+              clearSessionUserCaches();
+            }
             settle({ user: null, token: null });
           }
         }
         return;
       }
+
+      if (lastAuthenticatedUid !== null && lastAuthenticatedUid !== user.uid) {
+        clearSessionUserCaches();
+      }
+      lastAuthenticatedUid = user.uid;
 
       try {
         const token = await user.getIdToken();
@@ -130,18 +157,8 @@ export function useAuth(): AuthState & { signOut: () => Promise<void> } {
 
   const signOut = useCallback(async () => {
     if (!isFirebaseConfigured) return;
-    try {
-      appCache.clear();
-      if (typeof window !== "undefined") {
-        for (const key of Object.keys(window.sessionStorage)) {
-          if (key.startsWith("reinforce:member:me:v1:")) {
-            window.sessionStorage.removeItem(key);
-          }
-        }
-      }
-    } catch {
-      // Ignore cache clearing errors
-    }
+    lastAuthenticatedUid = null;
+    clearSessionUserCaches();
     await fbSignOut(getFirebaseAuth());
   }, []);
 

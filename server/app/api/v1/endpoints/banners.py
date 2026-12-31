@@ -37,14 +37,14 @@ def _doc_to_banner_document(doc: firestore.DocumentSnapshot) -> BannerDocument:
     }
     return BannerDocument(
         id=doc.id,
-        title=data.get("title", ""),
-        description=data.get("description", ""),
+        title=data.get("title") or "",
+        description=data.get("description") or "",
         banner_url=data.get("banner_url"),
         banner_badge_text=data.get("banner_badge_text"),
         banner_cta_text=data.get("banner_cta_text"),
         banner_cta_url=data.get("banner_cta_url"),
         schedule=BannerSchedule.model_validate(schedule_data),
-        status=data.get("status", BannerStatus.PUBLISHED.value),
+        status=data.get("status") or BannerStatus.PUBLISHED.value,
         created_by=data.get("created_by"),
         created_at=data.get("created_at") or now_iso(),
         updated_at=data.get("updated_at") or now_iso(),
@@ -154,6 +154,13 @@ def update_banner(
         )
 
     update_dict = payload.model_dump(mode="json", exclude_unset=True)
+    non_nullable_fields = {"title", "description", "schedule", "status"}
+    invalid_nulls = [k for k in non_nullable_fields if k in update_dict and update_dict[k] is None]
+    if invalid_nulls:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Fields cannot be null: {', '.join(sorted(invalid_nulls))}",
+        )
     if "status" in update_dict and isinstance(update_dict["status"], BannerStatus):
         update_dict["status"] = update_dict["status"].value
     update_dict["updated_at"] = now_iso()

@@ -98,3 +98,29 @@ class LinkTests(unittest.TestCase):
         transaction.commit()
         self.assertIsNone(self.db.data["users/uid-1"]["social_links"]["discord"])
         self.assertIsNone(self.db.data["users/uid-1"]["discord_username"])
+
+    def test_same_discord_id_cannot_be_linked_to_two_firebase_accounts(self):
+        self.consume(USER)
+        second_token = "B" * 43
+        second_token_path = "discord_link_tokens/" + sha256(second_token.encode()).hexdigest()
+        self.db.data[second_token_path] = {
+            "discord_id": DID,
+            "expires_at": NOW + timedelta(minutes=10),
+            "consumed_by": None,
+        }
+        other_user = {"email": "other@sst.scaler.com", "uid": "uid-2", "name": "Other"}
+        with self.assertRaises(HTTPException) as error:
+            tx = Transaction()
+            consume_link(tx, self.db, second_token, other_user, NOW)
+            tx.commit()
+        self.assertEqual(error.exception.status_code, 409)
+
+        # After uid-1 unlinks, uid-2 can legitimately link that discord_id
+        tx_unlink = Transaction()
+        unlink_member(tx_unlink, self.db, USER, NOW)
+        tx_unlink.commit()
+
+        tx_relink = Transaction()
+        consume_link(tx_relink, self.db, second_token, other_user, NOW)
+        tx_relink.commit()
+        self.assertEqual(self.db.data["users/uid-2"]["discord_id"], DID)

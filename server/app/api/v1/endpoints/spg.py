@@ -613,24 +613,34 @@ def update_submilestone(
     spg = _readable_or_404(db, spg_id, user)
     _can_edit_milestones(spg, user)
     try:
-        if payload.is_completed is not None:
-            return service.toggle_submilestone(
-                db, spg_id=spg.id, milestone_id=milestone_id, sub_id=sub_id, is_completed=payload.is_completed
-            )
         milestone = service.get_milestone(db, spg.id, milestone_id)
         if not milestone:
             raise HTTPException(status_code=404, detail="Milestone not found.")
+        now_dt = service.utcnow()
         new_subs = []
         found = False
         for s in milestone.submilestones:
             if s.id == sub_id:
                 found = True
-                new_subs.append(s.model_copy(update={"title": payload.title or s.title}))
+                updates: dict = {}
+                if payload.title is not None:
+                    updates["title"] = payload.title
+                if payload.is_completed is not None:
+                    updates["is_completed"] = payload.is_completed
+                    updates["completed_at"] = now_dt if payload.is_completed else None
+                new_subs.append(s.model_copy(update=updates) if updates else s)
             else:
                 new_subs.append(s)
         if not found:
             raise HTTPException(status_code=404, detail="Submilestone not found.")
-        updated = milestone.model_copy(update={"submilestones": new_subs, "updated_at": service.utcnow()})
+        all_done = bool(new_subs) and all(s.is_completed for s in new_subs)
+        updated = milestone.model_copy(
+            update={
+                "submilestones": new_subs,
+                "is_completed": all_done if payload.is_completed is not None else milestone.is_completed,
+                "updated_at": now_dt,
+            }
+        )
         service._milestones_ref(db, spg.id).document(milestone_id).set(updated.model_dump())
         return updated
     except service.SPGError as error:
@@ -674,9 +684,9 @@ def attach_spg_idea(
     Automatically syncs idea to linked event registrations and Event Matrix.
     """
     user_uid = current_user.get("uid")
-    is_admin = bool(current_user.get("is_admin"))
+    is_admin = _is_admin(current_user)
 
-    spg = service.require_spg(db, spg_id)
+    spg = _readable_or_404(db, spg_id, current_user)
     is_lead = (spg.lead_id == user_uid)
     is_member = (user_uid in spg.member_ids)
 
@@ -684,6 +694,12 @@ def attach_spg_idea(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only team members, team lead, or admins can attach a problem statement to this SPG.",
+        )
+
+    if spg.status not in service.MUTABLE_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot modify idea attachment on a {spg.status.value} SPG.",
         )
 
     idea_data: dict = {}
@@ -741,11 +757,14 @@ def attach_spg_idea(
                 idea_col = next((c for c in cols if c.get("object_schema_type") == "idea_jar_assignment"), None)
                 if idea_col:
                     col_id = idea_col.get("column_id")
-                    m_cells = e_data.get("matrix_cells") or {}
+                    cell_updates: dict = {
+                        "updated_at": now_iso.isoformat() if hasattr(now_iso, "isoformat") else str(now_iso),
+                    }
                     for m_uid in spg.member_ids:
                         if m_uid:
+                            field_path = f"matrix_cells.{m_uid}.{col_id}"
                             if payload.idea_id:
-                                m_cells.setdefault(m_uid, {})[col_id] = {
+                                cell_updates[field_path] = {
                                     "schema_type": "idea_jar_assignment",
                                     "idea_id": payload.idea_id,
                                     "idea_title": idea_data.get("title") or "Idea",
@@ -754,13 +773,9 @@ def attach_spg_idea(
                                     "spg_name": spg.name,
                                 }
                             else:
-                                if m_uid in m_cells and col_id in m_cells[m_uid]:
-                                    m_cells[m_uid][col_id] = None
+                                cell_updates[field_path] = None
 
-                    db.collection("events").document(event_id).update({
-                        "matrix_cells": m_cells,
-                        "updated_at": now_iso.isoformat() if hasattr(now_iso, "isoformat") else str(now_iso),
-                    })
+                    db.collection("events").document(event_id).update(cell_updates)
         except Exception as e:
             # Non-blocking sync failure logged
             print(f"Warning: Failed to sync idea to event matrix for SPG {spg_id}: {e}")

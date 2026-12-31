@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 
 import Link from "next/link";
 import MemberIcon from "@/components/dashboard/MemberIcon";
+import { safeUrl } from "@/lib/url";
 import LoadingBar from "@/components/dashboard/LoadingBar";
 import PaginationBar from "@/components/dashboard/PaginationBar";
 import { useMember } from "@/lib/useMember";
@@ -623,9 +624,9 @@ export default function LeaderboardClient() {
                   {/* Card Footer: Social Links & Action */}
                   <div className={styles.cardFooter}>
                     <div className={styles.cardSocialLinks}>
-                      {member.social_links?.github && (
+                      {safeUrl(member.social_links?.github) && (
                         <a
-                          href={member.social_links.github}
+                          href={safeUrl(member.social_links?.github)!}
                           target="_blank"
                           rel="noreferrer"
                           className={styles.socialIconBtn}
@@ -776,9 +777,9 @@ export default function LeaderboardClient() {
             {/* Social & Guild Presence */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: "12px", borderTop: "1px solid #1e1e24" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                {selectedMember.social_links?.github && (
+                {safeUrl(selectedMember.social_links?.github) && (
                   <a
-                    href={selectedMember.social_links.github}
+                    href={safeUrl(selectedMember.social_links?.github)!}
                     target="_blank"
                     rel="noreferrer"
                     style={{ color: "#9da3ae", textDecoration: "none", fontSize: "0.78rem", display: "inline-flex", alignItems: "center", gap: "6px" }}
@@ -787,9 +788,9 @@ export default function LeaderboardClient() {
                     GitHub
                   </a>
                 )}
-                {selectedMember.social_links?.linkedin && (
+                {safeUrl(selectedMember.social_links?.linkedin) && (
                   <a
-                    href={selectedMember.social_links.linkedin}
+                    href={safeUrl(selectedMember.social_links?.linkedin)!}
                     target="_blank"
                     rel="noreferrer"
                     style={{ color: "#9da3ae", textDecoration: "none", fontSize: "0.78rem", display: "inline-flex", alignItems: "center", gap: "6px" }}

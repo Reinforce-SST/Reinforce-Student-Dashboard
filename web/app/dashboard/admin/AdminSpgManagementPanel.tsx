@@ -342,7 +342,7 @@ export default function AdminSpgManagementPanel({ token }: { token: string }) {
 
       return {
         event,
-        teams: q && !eventMatchesQuery ? matchingTeams : matchingTeams,
+        teams: q && !eventMatchesQuery ? matchingTeams : teams,
         shouldInclude,
       };
     }).filter((s) => s.shouldInclude);
@@ -415,7 +415,7 @@ export default function AdminSpgManagementPanel({ token }: { token: string }) {
 
         return {
           idea,
-          teams: matchingTeams,
+          teams: q && !ideaMatchesQuery ? matchingTeams : teams,
           shouldInclude,
         };
       })

@@ -219,7 +219,7 @@ def _creator_uid(data: Dict[str, Any]) -> str:
     return str(creator or "")
 
 
-def _fetch_creator_profile(uid: str) -> Optional[CreatorProfile]:
+def _fetch_creator_profile(uid: str, *, include_email: bool = False) -> Optional[CreatorProfile]:
     if not uid:
         return None
     try:
@@ -252,7 +252,7 @@ def _fetch_creator_profile(uid: str) -> Optional[CreatorProfile]:
             full_name=name,
             display_name=u_data.get("display_name"),
             avatar_url=avatar,
-            email=u_data.get("email"),
+            email=u_data.get("email") if include_email else None,
             batch=str(u_data.get("batch_year") or u_data.get("batch") or ""),
             track=u_data.get("track"),
         )
@@ -700,8 +700,9 @@ def create_idea(
     current_user: dict = Depends(get_user_or_bot),
 ) -> IdeaDetail:
     """Submit an idea. Automatically verified if submitted by an admin, else queued for review."""
-    uid = payload.creator_uid or current_user["uid"]
-    # If submitted directly by a human admin or bot on behalf of an admin
+    can_override_creator = bool(current_user.get("is_bot") is True or is_admin_user(current_user))
+    uid = (payload.creator_uid if (can_override_creator and payload.creator_uid) else None) or current_user["uid"]
+    # If submitted directly by a human admin (without impersonating another creator)
     is_admin = is_admin_user(current_user) and not payload.creator_uid
     now = now_iso()
     idea_id = f"idea_{uuid.uuid4().hex[:8]}"
@@ -886,6 +887,14 @@ def approve_idea(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Ticket is not an Idea Jar proposal.",
         )
+    if (
+        ticket_data.get("status") in (TicketStatus.RESOLVED.value, TicketStatus.CLOSED.value)
+        or ticket_data.get("approved_idea_id")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This Idea Jar proposal has already been resolved or closed.",
+        )
 
     detail = _ticket_to_idea_detail(idea_id, ticket_data)
     new_idea_id = f"idea_{uuid.uuid4().hex[:8]}"
@@ -1014,6 +1023,11 @@ def delete_idea(
     ticket_ref = db.collection(TICKETS_COLLECTION).document(idea_id)
     ticket_doc = ticket_ref.get()
     if ticket_doc.exists:
+        tdata = ticket_doc.to_dict() or {}
+        if tdata.get("category") != TicketCategory.IDEA_JAR.value:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Idea not found."
+            )
         now = now_iso()
         ticket_ref.update({
             "status": TicketStatus.CLOSED.value,

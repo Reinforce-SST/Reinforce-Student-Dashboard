@@ -420,13 +420,6 @@ export default function AdminContributionEditorPanel({ token }: { token: string 
         prev.map((c) => savedMap.get(c.id) || c)
       );
 
-      const affectedUids = new Set(savedRecords.map((r) => r.user_id));
-      setMemberProfiles((prev) => {
-        const next = { ...prev };
-        affectedUids.forEach((uid) => delete next[uid]);
-        return next;
-      });
-
       setStagedEdits({});
       setNotice(`Saved ${savedRecords.length} contribution change${savedRecords.length > 1 ? "s" : ""} successfully.`);
     } catch (err) {

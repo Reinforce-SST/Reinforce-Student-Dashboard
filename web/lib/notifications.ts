@@ -70,6 +70,7 @@ export function invitationNotices(invitations: InvitationItem[]): MemberNotifica
   const notices: MemberNotification[] = [];
   for (const inv of invitations) {
     if (inv.status !== "pending") continue;
+    const rawTs = validTime(inv.created_at) ? inv.created_at : (validTime(inv.updated_at) ? inv.updated_at : new Date().toISOString());
     const isEvent = inv.type === "event_team" || inv.type === "event_spg";
     const title = isEvent ? "Event Team Invitation" : "SPG Invitation";
     const desc = isEvent
@@ -79,11 +80,11 @@ export function invitationNotices(invitations: InvitationItem[]): MemberNotifica
       ? `/dashboard/events/${encodeURIComponent(inv.event_id)}`
       : `/dashboard/spg/${encodeURIComponent(inv.spg_id || inv.target_id)}`;
     notices.push({
-      key: `invitation:${inv.id}:${inv.status}:${inv.updated_at || inv.created_at}`,
+      key: `invitation:${inv.id}:${inv.status}:${inv.updated_at || rawTs}`,
       title,
       description: desc,
       href,
-      timestamp: inv.created_at,
+      timestamp: rawTs,
     });
   }
   return notices;

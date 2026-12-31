@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import MemberIcon, { type IconName } from "@/components/dashboard/MemberIcon";
+import { safeUrl } from "@/lib/url";
 import PaginationBar from "@/components/dashboard/PaginationBar";
 import LoadingBar from "@/components/dashboard/LoadingBar";
 import { useMember } from "@/lib/useMember";
@@ -1089,12 +1090,12 @@ export default function TicketManagementClient() {
                 );
               })()}
 
-              {selectedTicket.thread_url && <div className={styles.discordBridgeBanner}>
+              {safeUrl(selectedTicket.thread_url) && <div className={styles.discordBridgeBanner}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <MemberIcon name="message" size={16} />
                   <span>Discord ticket thread</span>
                 </div>
-                <a href={selectedTicket.thread_url} target="_blank" rel="noopener noreferrer">Open thread</a>
+                <a href={safeUrl(selectedTicket.thread_url)!} target="_blank" rel="noopener noreferrer">Open thread</a>
               </div>}
             </>
           ) : (

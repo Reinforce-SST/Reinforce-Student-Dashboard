@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMember } from "@/lib/useMember";
 import { api } from "@/lib/api";
 import MemberIcon from "@/components/dashboard/MemberIcon";
+import { safeUrl } from "@/lib/url";
 import MemberPicker, { type PickedMember } from "@/components/dashboard/MemberPicker";
 import {
   type EventDocument,
@@ -978,9 +979,9 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                 </span>
               </div>
 
-              {event.venue_info?.meeting_url && (
+              {safeUrl(event.venue_info?.meeting_url) && (
                 <a
-                  href={event.venue_info.meeting_url}
+                  href={safeUrl(event.venue_info?.meeting_url)!}
                   target="_blank"
                   rel="noreferrer"
                   className={styles.discordThreadLink}
@@ -1333,9 +1334,9 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
             </h2>
 
             <div className={styles.resourcesList}>
-              {event.resources?.slides_url && (
+              {safeUrl(event.resources?.slides_url) && (
                 <a
-                  href={event.resources.slides_url}
+                  href={safeUrl(event.resources?.slides_url)!}
                   target="_blank"
                   rel="noreferrer"
                   className={styles.resourceLinkItem}
@@ -1344,9 +1345,9 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                   <span>Open Slides →</span>
                 </a>
               )}
-              {event.resources?.writeup_url && (
+              {safeUrl(event.resources?.writeup_url) && (
                 <a
-                  href={event.resources.writeup_url}
+                  href={safeUrl(event.resources?.writeup_url)!}
                   target="_blank"
                   rel="noreferrer"
                   className={styles.resourceLinkItem}
@@ -1355,9 +1356,9 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                   <span>GitHub →</span>
                 </a>
               )}
-              {event.resources?.recording_url && (
+              {safeUrl(event.resources?.recording_url) && (
                 <a
-                  href={event.resources.recording_url}
+                  href={safeUrl(event.resources?.recording_url)!}
                   target="_blank"
                   rel="noreferrer"
                   className={styles.resourceLinkItem}
@@ -1366,18 +1367,22 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                   <span>Watch →</span>
                 </a>
               )}
-              {linkedResources.map((resource) => (
-                <a
-                  key={resource.id}
-                  href={resource.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={styles.resourceLinkItem}
-                >
-                  <span>{resource.title}</span>
-                  <span>Open link →</span>
-                </a>
-              ))}
+              {linkedResources.map((resource) => {
+                const href = safeUrl(resource.url);
+                if (!href) return null;
+                return (
+                  <a
+                    key={resource.id}
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={styles.resourceLinkItem}
+                  >
+                    <span>{resource.title}</span>
+                    <span>Open link →</span>
+                  </a>
+                );
+              })}
               {linkedResourcesLoading && (
                 <p style={{ color: "#8c8c98", fontSize: "0.82rem", margin: 0 }}>
                   Loading shared links…
@@ -1512,9 +1517,9 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                           <span className={styles.intakeFieldValueEmpty}>Not provided</span>
                         ) : cf.field_type === "boolean" ? (
                           <span>{val ? "✓ Yes, Confirmed" : "✕ No"}</span>
-                        ) : cf.field_type === "url" ? (
+                        ) : cf.field_type === "url" && safeUrl(String(val)) ? (
                           <a
-                            href={String(val)}
+                            href={safeUrl(String(val))!}
                             target="_blank"
                             rel="noreferrer"
                             className={styles.intakeFieldLink}
@@ -2455,9 +2460,9 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
 
                 {hasDeliverablesSubmitted && myRegistration?.submission ? (
                   <div className={styles.deliverablesLinksList}>
-                    {myRegistration.submission.repo_url && (
+                    {safeUrl(myRegistration.submission.repo_url) && (
                       <a
-                        href={myRegistration.submission.repo_url}
+                        href={safeUrl(myRegistration.submission.repo_url)!}
                         target="_blank"
                         rel="noreferrer"
                         className={styles.deliverableLinkItem}
@@ -2468,9 +2473,9 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                         </span>
                       </a>
                     )}
-                    {myRegistration.submission.slides_url && (
+                    {safeUrl(myRegistration.submission.slides_url) && (
                       <a
-                        href={myRegistration.submission.slides_url}
+                        href={safeUrl(myRegistration.submission.slides_url)!}
                         target="_blank"
                         rel="noreferrer"
                         className={styles.deliverableLinkItem}
@@ -2481,9 +2486,9 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                         </span>
                       </a>
                     )}
-                    {myRegistration.submission.demo_url && (
+                    {safeUrl(myRegistration.submission.demo_url) && (
                       <a
-                        href={myRegistration.submission.demo_url}
+                        href={safeUrl(myRegistration.submission.demo_url)!}
                         target="_blank"
                         rel="noreferrer"
                         className={styles.deliverableLinkItem}
@@ -2494,9 +2499,9 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                         </span>
                       </a>
                     )}
-                    {myRegistration.submission.paper_link && (
+                    {safeUrl(myRegistration.submission.paper_link) && (
                       <a
-                        href={myRegistration.submission.paper_link}
+                        href={safeUrl(myRegistration.submission.paper_link)!}
                         target="_blank"
                         rel="noreferrer"
                         className={styles.deliverableLinkItem}
