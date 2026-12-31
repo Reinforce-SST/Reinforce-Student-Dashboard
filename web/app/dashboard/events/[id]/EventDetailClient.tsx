@@ -927,7 +927,7 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
                   className={styles.rsvpButton}
                   style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
                 >
-                  <MemberIcon name="sparkles" size={16} />
+                  <MemberIcon name="help-circle" size={16} />
                   <span>Open Weekly Quiz</span>
                 </Link>
               ) : (

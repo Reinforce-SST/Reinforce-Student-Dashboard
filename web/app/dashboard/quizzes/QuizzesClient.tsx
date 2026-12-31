@@ -100,7 +100,7 @@ export default function QuizzesClient() {
             </div>
           </div>
           <div className={styles.statIconWrap}>
-            <MemberIcon name="sparkles" size={18} />
+            <MemberIcon name="help-circle" size={18} />
           </div>
         </div>
         <div className={styles.statCard}>
@@ -158,7 +158,7 @@ export default function QuizzesClient() {
         </div>
       ) : quizzes.length === 0 ? (
         <div className={styles.emptyState}>
-          <MemberIcon name="sparkles" size={26} />
+          <MemberIcon name="help-circle" size={26} />
           <strong>No weekly quizzes scheduled yet</strong>
           <span>Check back soon — new quizzes drop every week with fresh topics and merit points.</span>
         </div>
@@ -206,7 +206,7 @@ export default function QuizzesClient() {
 
                       <div className={styles.metaChips}>
                         <span className={styles.metaChip}>
-                          <MemberIcon name="sparkles" size={13} />
+                          <MemberIcon name="help-circle" size={13} />
                           {quiz.question_count} questions · up to {quiz.max_points} pts
                         </span>
                         <span className={styles.metaChip}>
