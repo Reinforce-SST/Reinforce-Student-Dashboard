@@ -2433,6 +2433,19 @@ export const api = {
     return res;
   },
 
+  saveQuizProgress: async (token: string, quizId: string, answers: Record<string, number>) => {
+    const res = await request<{ saved_answers: Record<string, number>; updated_at: string }>(
+      `/quizzes/${encodeURIComponent(quizId)}/progress`,
+      token,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ answers }),
+      }
+    );
+    appCache.invalidateTags([`quiz:${quizId}`]);
+    return res;
+  },
+
   submitQuiz: async (token: string, quizId: string, answers: Record<string, number>) => {
     const res = await request<QuizSubmitResponse>(`/quizzes/${encodeURIComponent(quizId)}/submit`, token, {
       method: "POST",

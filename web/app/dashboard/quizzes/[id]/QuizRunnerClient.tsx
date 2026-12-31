@@ -9,6 +9,33 @@ import styles from "../Quizzes.module.css";
 
 const LETTERS = ["A", "B", "C", "D", "E", "F"];
 
+function readLocalProgress(quizId: string): Record<string, number> {
+  try {
+    const raw = window.sessionStorage.getItem(`quiz_progress:${quizId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalProgress(quizId: string, answers: Record<string, number>) {
+  try {
+    window.sessionStorage.setItem(`quiz_progress:${quizId}`, JSON.stringify(answers));
+  } catch {
+    // Ignore storage quota / private-mode errors
+  }
+}
+
+function clearLocalProgress(quizId: string) {
+  try {
+    window.sessionStorage.removeItem(`quiz_progress:${quizId}`);
+  } catch {
+    // Ignore
+  }
+}
+
 function formatCountdown(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const mins = Math.floor(totalSec / 60);
@@ -28,7 +55,50 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remainingMs, setRemainingMs] = useState<number | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const autoSubmittedRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const persistProgress = useCallback(
+    async (nextAnswers: Record<string, number>) => {
+      if (!user) return;
+      setSaveState("saving");
+      try {
+        const token = await user.getIdToken();
+        await api.saveQuizProgress(token, quizId, nextAnswers);
+        setSaveState("saved");
+      } catch {
+        setSaveState("idle");
+      }
+    },
+    [user, quizId]
+  );
+
+  const selectAnswer = useCallback(
+    (questionId: string, optionIdx: number) => {
+      setAnswers((prev) => {
+        const next = { ...prev, [questionId]: optionIdx };
+        writeLocalProgress(quizId, next);
+        if (saveTimerRef.current) {
+          window.clearTimeout(saveTimerRef.current);
+        }
+        setSaveState("saving");
+        saveTimerRef.current = window.setTimeout(() => {
+          void persistProgress(next);
+        }, 350);
+        return next;
+      });
+    },
+    [quizId, persistProgress]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
 
   const loadQuiz = useCallback(async () => {
     if (!user) return;
@@ -38,14 +108,29 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
       const token = await user.getIdToken();
       const detail = await api.getQuiz(token, quizId, true);
       setQuiz(detail);
-      setQuestions(detail.questions || []);
-      setAnswers(detail.saved_answers || {});
+      const qs = detail.questions || [];
+      setQuestions(qs);
+      if (detail.my_attempt?.status === "in_progress") {
+        const local = readLocalProgress(quizId);
+        const merged = { ...local, ...(detail.saved_answers || {}) };
+        setAnswers(merged);
+        // Jump to first unanswered question on resume
+        const firstUnanswered = qs.findIndex((q) => merged[q.id] === undefined);
+        if (firstUnanswered >= 0) setCurrentIndex(firstUnanswered);
+        // Sync any locally cached answers that hadn't reached the server yet
+        if (Object.keys(merged).length > Object.keys(detail.saved_answers || {}).length) {
+          void persistProgress(merged);
+        }
+      } else {
+        clearLocalProgress(quizId);
+        setAnswers(detail.saved_answers || {});
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load quiz");
     } finally {
       setLoading(false);
     }
-  }, [user, quizId]);
+  }, [user, quizId, persistProgress]);
 
   useEffect(() => {
     if (!authLoading && user) {
@@ -59,8 +144,12 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
     setError(null);
     setConfirmSubmit(false);
     try {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+      }
       const token = await user.getIdToken();
       const res = await api.submitQuiz(token, quizId, answers);
+      clearLocalProgress(quizId);
       setQuiz((prev) =>
         prev
           ? {
@@ -125,13 +214,13 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
             ? letterIdx
             : -1;
         if (chosen >= 0) {
-          setAnswers((prev) => ({ ...prev, [activeQuestion.id]: chosen }));
+          selectAnswer(activeQuestion.id, chosen);
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isTaking, activeQuestion, confirmSubmit, questions.length]);
+  }, [isTaking, activeQuestion, confirmSubmit, questions.length, selectAnswer]);
 
   const handleStart = async () => {
     if (!user || starting) return;
@@ -369,7 +458,14 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
               <span>
                 Progress: {answeredCount} of {questions.length} answered
               </span>
-              <span>{Math.round((answeredCount / questions.length) * 100)}%</span>
+              <span>
+                {saveState === "saving"
+                  ? "Saving…"
+                  : saveState === "saved"
+                  ? "Progress saved · "
+                  : ""}
+                {Math.round((answeredCount / questions.length) * 100)}%
+              </span>
             </div>
             <div className={styles.progressTrack}>
               <div
@@ -417,9 +513,7 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
                     key={optIdx}
                     type="button"
                     className={`${styles.optionBtn} ${selected ? styles.optionSelected : ""}`}
-                    onClick={() =>
-                      setAnswers((prev) => ({ ...prev, [activeQuestion.id]: optIdx }))
-                    }
+                    onClick={() => selectAnswer(activeQuestion.id, optIdx)}
                   >
                     <span className={styles.optionLetter}>{LETTERS[optIdx] || optIdx + 1}</span>
                     <span className={styles.optionText}>{opt}</span>

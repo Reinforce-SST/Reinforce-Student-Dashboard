@@ -40,6 +40,7 @@ from app.schemas.quizzes import (
     QuizCreate,
     QuizDetailResponse,
     QuizParticipantResult,
+    QuizProgressResponse,
     QuizQuestionAdmin,
     QuizQuestionInput,
     QuizQuestionPublic,
@@ -843,6 +844,52 @@ def start_attempt(
         questions=ordered_public,
         saved_answers=dict(attempt.get("answers") or {}),
     )
+
+
+def save_progress(
+    db: Any,
+    *,
+    quiz_id: str,
+    user_id: str,
+    answers: Dict[str, int],
+    is_admin: bool = False,
+    now: Optional[datetime] = None,
+) -> QuizProgressResponse:
+    """Persist in-progress answers so a student can exit and resume cleanly."""
+    current = now or utcnow()
+    quiz_doc = _load_quiz(db, quiz_id)
+    if quiz_doc.get("status") != QuizStatus.SCHEDULED.value:
+        raise QuizError(404, "Quiz not available.")
+    if quiz_doc.get("admin_only", False) and not is_admin:
+        raise QuizError(404, "Quiz not available.")
+
+    attempt_id = f"{quiz_id}_{user_id}"
+    attempt_ref = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt_id)
+    snap = attempt_ref.get()
+    if not getattr(snap, "exists", False):
+        raise QuizError(404, "No active quiz attempt found.")
+    existing = snap.to_dict() or {}
+    if existing.get("status") != QuizAttemptStatus.IN_PROGRESS.value:
+        raise QuizError(409, "This quiz attempt has already been submitted.")
+
+    ends_at = _parse_iso(quiz_doc["ends_at"])
+    if current > ends_at + timedelta(seconds=TIMER_GRACE_SECONDS):
+        raise QuizError(400, "This quiz has already ended.")
+    expires_at = existing.get("expires_at")
+    if expires_at and current > _parse_iso(expires_at) + timedelta(
+        seconds=TIMER_GRACE_SECONDS
+    ):
+        raise QuizError(400, "Your quiz timer has expired.")
+
+    by_id = {q["id"]: q for q in (quiz_doc.get("questions") or [])}
+    sanitized: Dict[str, int] = {}
+    for qid, choice in answers.items():
+        if qid in by_id and isinstance(choice, int) and 0 <= choice < len(by_id[qid]["options"]):
+            sanitized[qid] = choice
+
+    now_iso = current.isoformat()
+    attempt_ref.set({"answers": sanitized, "updated_at": now_iso}, merge=True)
+    return QuizProgressResponse(saved_answers=sanitized, updated_at=now_iso)
 
 
 def submit_attempt(

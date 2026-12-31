@@ -228,6 +228,17 @@ class QuizSubmitRequest(BaseModel):
     answers: Dict[str, int] = Field(default_factory=dict)
 
 
+class QuizProgressRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answers: Dict[str, int] = Field(default_factory=dict)
+
+
+class QuizProgressResponse(BaseModel):
+    saved_answers: Dict[str, int] = Field(default_factory=dict)
+    updated_at: str
+
+
 class QuizSubmitResponse(BaseModel):
     attempt: QuizAttemptSummary
     answers_revealed: bool

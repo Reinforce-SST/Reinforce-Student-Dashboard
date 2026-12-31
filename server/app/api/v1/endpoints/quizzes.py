@@ -14,6 +14,8 @@ from app.schemas.quizzes import (
     QuizBulkImportRequest,
     QuizCreate,
     QuizDetailResponse,
+    QuizProgressRequest,
+    QuizProgressResponse,
     QuizStartResponse,
     QuizSubmitRequest,
     QuizSubmitResponse,
@@ -204,6 +206,25 @@ def start_quiz_attempt(
             db,
             quiz_id=quiz_id,
             user_id=current_user["uid"],
+            is_admin=bool(current_user.get("admin") is True),
+        )
+    except quiz_service.QuizError as exc:
+        _raise_http(exc)
+
+
+@router.patch("/{quiz_id}/progress", response_model=QuizProgressResponse)
+def save_quiz_progress(
+    quiz_id: str,
+    payload: QuizProgressRequest,
+    current_user: dict = Depends(get_current_user),
+) -> QuizProgressResponse:
+    db = get_db()
+    try:
+        return quiz_service.save_progress(
+            db,
+            quiz_id=quiz_id,
+            user_id=current_user["uid"],
+            answers=payload.answers,
             is_admin=bool(current_user.get("admin") is True),
         )
     except quiz_service.QuizError as exc:

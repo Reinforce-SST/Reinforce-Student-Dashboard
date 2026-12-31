@@ -359,6 +359,54 @@ class TestWeeklyQuizzes(unittest.TestCase):
         self.assertEqual(announced, [])
         self.assertEqual(sent, [])
 
+    def test_save_progress_persists_across_resume(self):
+        quiz = self._create_live_quiz()
+        quiz_service.start_attempt(
+            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now, runner=_run_tx
+        )
+        saved = quiz_service.save_progress(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            answers={"q_1": 1, "q_2": 2, "invalid_q": 0},
+            now=self.now + timedelta(minutes=1),
+        )
+        self.assertEqual(saved.saved_answers, {"q_1": 1, "q_2": 2})
+
+        # Exiting and coming back returns saved answers on GET and on resume start
+        detail = quiz_service.get_quiz_for_user(
+            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now + timedelta(minutes=2)
+        )
+        self.assertEqual(detail.saved_answers, {"q_1": 1, "q_2": 2})
+
+        resumed = quiz_service.start_attempt(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            now=self.now + timedelta(minutes=3),
+            runner=_run_tx,
+        )
+        self.assertEqual(resumed.saved_answers, {"q_1": 1, "q_2": 2})
+
+        # Cannot save progress after submit
+        quiz_service.submit_attempt(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            answers={"q_1": 1, "q_2": 2},
+            now=self.now + timedelta(minutes=4),
+            runner=_run_tx,
+        )
+        with self.assertRaises(quiz_service.QuizError) as ctx:
+            quiz_service.save_progress(
+                self.db,
+                quiz_id=quiz.id,
+                user_id="student-1",
+                answers={"q_1": 0},
+                now=self.now + timedelta(minutes=5),
+            )
+        self.assertEqual(ctx.exception.status_code, 409)
+
 
 if __name__ == "__main__":
     unittest.main()
