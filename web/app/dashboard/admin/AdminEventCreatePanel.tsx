@@ -20,6 +20,12 @@ import type {
   SubmissionCustomField,
 } from "@/types/event-matrix";
 import styles from "./Admin.module.css";
+import {
+  DEFAULT_SUBMISSION_CONFIG,
+  buildIntakePresetField,
+  formatEventDurationLabel,
+  type IntakePresetKind,
+} from "./eventFormShared";
 
 interface AdminEventCreatePanelProps {
   token: string;
@@ -91,18 +97,7 @@ export default function AdminEventCreatePanel({
 
   // --- Section 9: Project Deliverables & Submission Form Setup ---
   const [submissionConfig, setSubmissionConfig] = useState<SubmissionConfigSchema>({
-    enable_repo_url: true,
-    require_repo_url: true,
-    enable_slides_url: true,
-    require_slides_url: true,
-    enable_demo_url: true,
-    require_demo_url: true,
-    enable_paper_link: true,
-    require_paper_link: true,
-    enable_notes: true,
-    require_notes: false,
-    allow_problem_statement_selection: true,
-    require_problem_statement: false,
+    ...DEFAULT_SUBMISSION_CONFIG,
     custom_fields: [],
   });
 
@@ -129,23 +124,10 @@ export default function AdminEventCreatePanel({
   };
 
   // Duration in hours/minutes
-  const durationLabel = useMemo(() => {
-    if (!eventStartDateTime || !eventEndDateTime) return null;
-    const startObj = parseDateOrIST(eventStartDateTime);
-    const endObj = parseDateOrIST(eventEndDateTime);
-    if (!startObj || !endObj) return null;
-    const start = startObj.getTime();
-    const end = endObj.getTime();
-    if (isNaN(start) || isNaN(end) || end <= start) return null;
-    const totalMinutes = Math.round((end - start) / 60000);
-    const days = Math.floor(totalMinutes / 1440);
-    if (days >= 1) return `${days} ${days === 1 ? "day" : "days"}`;
-    const hours = Math.floor(totalMinutes / 60);
-    const mins = totalMinutes % 60;
-    if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
-    if (hours > 0) return `${hours} hours`;
-    return `${mins} minutes`;
-  }, [eventStartDateTime, eventEndDateTime]);
+  const durationLabel = useMemo(
+    () => formatEventDurationLabel(eventStartDateTime, eventEndDateTime),
+    [eventStartDateTime, eventEndDateTime]
+  );
 
   // Live banner presentation metadata for exact student dashboard preview
   const activePosterSrc =
@@ -177,95 +159,15 @@ export default function AdminEventCreatePanel({
   }
   const effectiveMetaLine = metaLineParts.join(" • ") || "Event details to be announced";
 
-  // Quick preset adder for registration intake questions
-  const addIntakePreset = (preset: "mess" | "tshirt" | "github" | "hardware" | "problem" | "blank") => {
-    switch (preset) {
-      case "mess":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "mess_vendor",
-            label: "Mess Vendor Preference",
-            field_type: "select",
-            options: ["Subway", "Dominos", "Campus Mess", "Other"],
-            required: true,
-            applies_to: "individual",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "tshirt":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "tshirt_size",
-            label: "T-Shirt Size",
-            field_type: "select",
-            options: ["S", "M", "L", "XL", "XXL"],
-            required: true,
-            applies_to: "individual",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "github":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "github_profile",
-            label: "GitHub Profile / Portfolio URL",
-            field_type: "url",
-            required: false,
-            applies_to: "individual",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "hardware":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "hardware_requirements",
-            label: "Hardware / Kit Requirements",
-            field_type: "text",
-            required: false,
-            applies_to: "team",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "problem":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: "problem_statement_id",
-            label: "Selected Problem Statement ID",
-            field_type: "text",
-            required: false,
-            applies_to: "team",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-      case "blank":
-        setCustomFields((prev) => [
-          ...prev,
-          {
-            field_id: `custom_${Date.now().toString(36)}`,
-            label: "New Question",
-            field_type: "text",
-            required: false,
-            applies_to: "individual",
-            sync_to_matrix: true,
-          },
-        ]);
-        break;
-    }
+  // Quick preset adder for registration intake questions (deduplicates field_id)
+  const addIntakePreset = (preset: IntakePresetKind) => {
+    setCustomFields((prev) => [...prev, buildIntakePresetField(preset, prev)]);
   };
 
   // Submit Handler
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     if (!eventTitle.trim() || !eventSummary.trim() || !eventType.trim()) {
       onError("Event title, event type, and summary description are required.");
