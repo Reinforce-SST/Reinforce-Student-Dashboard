@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMember } from "@/lib/useMember";
-import { api, type EventSummaryItem, type BannerDocument } from "@/lib/api";
+import { api, type EventSummaryItem, type BannerDocument, type QuizSummary } from "@/lib/api";
 import { appCache } from "@/lib/cache";
 import { getDashboardEvents, indiaDateKey, indiaDateParts, isBannerDestination } from "@/lib/dashboardData";
 import { loadAllSpgs, loadAllUpcomingEvents } from "@/lib/memberData";
@@ -68,10 +68,12 @@ export default function DashboardClient() {
   const cachedEvents = appCache.get<EventSummaryItem[]>("events:upcoming");
   const cachedContribs = profile.id ? appCache.get<{ items: ContributionRecord[]; next_cursor?: string | null }>(`contribs:user:${profile.id}`) : null;
   const cachedBanners = appCache.get<{ banners: BannerDocument[] }>("banners:list");
+  const cachedQuizzes = appCache.get<QuizSummary[]>("quizzes:list");
 
   const [spgs, setSpgs] = useState<SPGRecord[]>(() => cachedSpgs?.data || []);
   const [events, setEvents] = useState<EventSummaryItem[]>(() => cachedEvents?.data || []);
   const [dedicatedBanners, setDedicatedBanners] = useState<BannerDocument[]>(() => cachedBanners?.data?.banners || []);
+  const [quizzes, setQuizzes] = useState<QuizSummary[]>(() => cachedQuizzes?.data || []);
   const [contributions, setContributions] = useState<ContributionRecord[]>(() =>
     cachedContribs?.data?.items?.filter((record) => record.status === "approved") || []
   );
@@ -140,9 +142,10 @@ export default function DashboardClient() {
           () => api.listBanners(token, { limit: 20 }),
           { ttl: 5 * 60 * 1000, tags: ["banners", "dashboard"], force }
         ),
+        api.listQuizzes(token, force),
       ]);
       if (!active) return;
-      const [spgResult, eventResult, contributionResult, bannerResult] = results;
+      const [spgResult, eventResult, contributionResult, bannerResult, quizResult] = results;
       if (spgResult.status === "fulfilled") {
         setSpgs(spgResult.value);
         setSpgStatus("ready");
@@ -167,6 +170,9 @@ export default function DashboardClient() {
         setBannerStatus("ready");
       } else {
         setBannerStatus("ready");
+      }
+      if (quizResult && quizResult.status === "fulfilled") {
+        setQuizzes(quizResult.value);
       }
     };
     void load();
@@ -464,6 +470,8 @@ export default function DashboardClient() {
     : (activeSlide?.registeredCount ?? 0);
   const metaLine = activeSlide ? `${activeSlide.dateStr} · ${activeSlide.venue.toUpperCase()} · ${currentCount} REGISTERED` : "";
 
+  const liveQuiz = quizzes.find((q) => q.phase === "live") || null;
+
   return <div className={styles.dashboard}>
     <div className={styles.intro}>
       <div><h2>Your club workspace</h2><p>Projects, events, and contribution activity in one view.</p></div>
@@ -753,6 +761,56 @@ export default function DashboardClient() {
             <span><b>Merit points</b><small>From your member profile</small></span>
           </div>
         </section>
+
+        {liveQuiz && (
+          <section className={styles.quizInlineCard} aria-label="Weekly quiz">
+            <div className={styles.quizInlineLeft}>
+              <div className={styles.quizWeekBox}>
+                <span>WK</span>
+                <strong>{String(liveQuiz.week_number).padStart(2, "0")}</strong>
+              </div>
+              <div className={styles.quizSpotlightText}>
+                <div className={styles.quizSpotlightBadges}>
+                  <span className={styles.quizLivePill}>
+                    <span className={styles.quizPulseDot} />
+                    Live Weekly Quiz
+                  </span>
+                  {liveQuiz.admin_only && (
+                    <span className={styles.quizAdminPill}>Admin Only</span>
+                  )}
+                  {liveQuiz.my_attempt?.status === "submitted" && (
+                    <span className={styles.quizDonePill}>
+                      Scored {liveQuiz.my_attempt.score}/{liveQuiz.my_attempt.max_score} · +
+                      {liveQuiz.my_attempt.points_awarded} pts
+                    </span>
+                  )}
+                </div>
+                <h3>
+                  {liveQuiz.title} — <span>{liveQuiz.topic}</span>
+                </h3>
+                <p>
+                  {liveQuiz.question_count} questions · up to {liveQuiz.max_points} merit pts ·{" "}
+                  {liveQuiz.time_limit_minutes ? `${liveQuiz.time_limit_minutes}m timer` : "Untimed"}
+                </p>
+              </div>
+            </div>
+            <div className={styles.quizInlineActions}>
+              <Link href={`/dashboard/quizzes/${liveQuiz.id}`} className={styles.quizPrimaryCta}>
+                <span>
+                  {liveQuiz.my_attempt?.status === "submitted"
+                    ? "Review"
+                    : liveQuiz.my_attempt?.status === "in_progress"
+                    ? "Resume Quiz"
+                    : "Start Quiz"}
+                </span>
+                <MemberIcon name="arrow-right" size={14} />
+              </Link>
+              <Link href="/dashboard/quizzes" className={styles.quizSecondaryLink}>
+                All quizzes
+              </Link>
+            </div>
+          </section>
+        )}
 
         <section className={styles.projectSection} aria-labelledby="project-heading">
           <div className={styles.sectionHeader}><h2 id="project-heading">Current projects (SPG)</h2><Link href="/dashboard/spg" className={styles.textLink}>View all groups ↗</Link></div>

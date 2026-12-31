@@ -873,3 +873,172 @@
   height: 14px;
   border-radius: 4px;
 }
+
+/* Inline Weekly Quiz Card (between KPIs and Current Projects) */
+.quizInlineCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border-radius: 12px;
+  border: 1px solid rgba(229, 183, 49, 0.34);
+  background: radial-gradient(circle at top right, rgba(229, 183, 49, 0.1), transparent 55%),
+    #161618;
+}
+
+.quizInlineLeft {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
+}
+
+.quizWeekBox {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  background: rgba(229, 183, 49, 0.12);
+  border: 1px solid rgba(229, 183, 49, 0.38);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 1px;
+}
+
+.quizWeekBox span {
+  font-size: 0.54rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #e5b731;
+}
+
+.quizWeekBox strong {
+  font-family: var(--font-mono, monospace);
+  font-size: 1.08rem;
+  font-weight: 850;
+  color: #e5b731;
+  line-height: 1;
+}
+
+.quizSpotlightText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.quizSpotlightBadges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.quizLivePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(229, 183, 49, 0.16);
+  color: #f5cb4a;
+  border: 1px solid rgba(229, 183, 49, 0.4);
+}
+
+.quizPulseDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #e5b731;
+}
+
+.quizAdminPill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.quizDonePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: rgba(34, 197, 94, 0.12);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.quizSpotlightText h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.015em;
+}
+
+.quizSpotlightText h3 span {
+  color: var(--brand, #e5b731);
+}
+
+.quizSpotlightText p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #9e9ea8;
+}
+
+.quizInlineActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.quizPrimaryCta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: 9px;
+  background: var(--brand, #e5b731);
+  color: #0e0e10;
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.quizPrimaryCta:hover {
+  background: #f5cb4a;
+  transform: translateY(-1px);
+}
+
+.quizSecondaryLink {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #9e9ea8;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.quizSecondaryLink:hover {
+  color: var(--brand, #e5b731);
+}
