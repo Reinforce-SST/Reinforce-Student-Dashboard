@@ -21,7 +21,7 @@ const studentMainMenuLinks: NavLink[] = [
   { href: "/dashboard/tickets", label: "Ticket System", icon: "tickets" },
   { href: "/dashboard/events", label: "Events Planner", icon: "events" },
   { href: "/dashboard/quizzes", label: "Weekly Quizzes", icon: "help-circle" },
-  { href: "/dashboard/articles", label: "Article Hub", icon: "articles" },
+  { href: "/dashboard/articles", label: "Publications", icon: "articles" },
 ];
 
 const studentResourceLinks: NavLink[] = [

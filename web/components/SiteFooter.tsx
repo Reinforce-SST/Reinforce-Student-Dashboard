@@ -33,6 +33,8 @@ export default function SiteFooter({ landing = false }: { landing?: boolean }) {
             <p className={`mono ${styles.colhead}`}>Club</p>
             <Link className={styles.a} href="/tracks">Tracks</Link>
             <Link className={styles.a} href="/projects">Projects</Link>
+            <Link className={styles.a} href="/articles">Articles</Link>
+            <Link className={styles.a} href="/research">Research</Link>
             <Link className={styles.a} href="/auth">Sign in</Link>
           </div>
           <div>

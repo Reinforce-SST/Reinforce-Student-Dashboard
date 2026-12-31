@@ -575,6 +575,56 @@ creates no SPG.
 
 ---
 
+## `blogs/{blog_id}` — Articles & Research Papers
+
+Public articles (`/articles`) and research papers/preprints (`/research`) share
+the `blogs` collection. Only the API writes here; YUVI does not read or write
+this collection.
+
+```jsonc
+{
+  "id": "string",
+  "slug": "kebab-case-slug",
+  "title": "string (3-200)",
+  "summary": "string (10-500)",
+  "content": "Markdown string (may include fenced html-embed blocks)",
+  "cover_image_url": "http(s) URL | null",
+  "author_uid": "Firebase UID",
+  "author_name": "string | null",       // display name only, never raw email
+  "author_avatar": "http(s) URL | null",
+  "tags": ["lowercase-tag"],            // up to 10
+  "external_links": [                   // up to 8 (arXiv, Medium, GitHub, Colab, Hugging Face, etc.)
+    { "label": "string (1-60)", "url": "http(s) URL" }
+  ],
+  "reading_time_minutes": 3,
+  "status": "draft | pending_review | published | rejected | archived | unlisted",
+  "rejection_reason": "string | null",  // exposed only to author and admins
+  "reviewed_by_uid": "string | null",
+  "reviewed_at": "ISO-8601 | null",
+  "kind": "article | research_paper",
+  "paper": {                            // required for research_paper, null for article
+    "paper_type": "paper | preprint",   // defaults to "paper" for legacy docs
+    "authors": ["string"],              // 1-30
+    "venue": "string | null",
+    "paper_url": "http(s) URL"
+  },
+  "stats": { "upvote_count": 0, "comment_count": 0, "view_count": 0 },
+  "created_at": "ISO-8601",
+  "updated_at": "ISO-8601",
+  "published_at": "ISO-8601 | null"
+}
+```
+
+Subcollections:
+- `blogs/{blog_id}/upvotes/{user_uid}` — `{ "user_uid": "string", "created_at": "ISO-8601" }`. Any verified Google account (`get_reader_user`) can toggle an upvote on a readable post.
+- `blogs/{blog_id}/comments/{comment_id}` — 1-level threaded comments (`parent_id: null | root_comment_id`). Stores `author_uid`, `author_name`, `author_avatar`, `author_is_sst`, `content`, `reply_to_user`, `reply_count`, `is_edited`, `is_deleted`, `created_at`, `updated_at`. Any verified Google account can post/edit/delete their own comments; admins can soft-delete any comment.
+
+Publishing rules:
+- Articles (`kind: "article"`) may be published immediately by any verified `@sst.scaler.com` / `@scaler.com` user; admins can moderate (archive/edit/delete).
+- Research posts (`kind: "research_paper"`) submitted by non-admins enter `pending_review` and require admin approval (`POST /api/v1/blogs/{blog_id}/review`) before becoming `published`. Edits to an already-published research post stay `published` (with admin moderation available).
+
+---
+
 ## Access rules
 
 - `report` category tickets are **confidential**. The Discord modal tells members

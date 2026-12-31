@@ -74,12 +74,13 @@ The backend test suite runs 41 test files against in-memory Firestore fakes (`Ne
 
 ---
 
-### E. Community Blogs & Research Papers (`app/api/v1/endpoints/blogs.py`)
+### E. Community Blogs, Research Papers & Publications (`app/api/v1/endpoints/blogs.py`)
 | Test File | Focus & Scenarios Verified |
 | :--- | :--- |
+| **`test_publications_security.py`** | Two-tier Google OAuth (`get_reader_user` vs strict SST `get_current_user`, admin-claim stripping for non-SST tokens, unverified-email rejection), research `pending_review` approval & rejection workflow, `paper`/`preprint` category filtering, author edits keeping published research live, external reader likes/comments/edits, `track_view=false` SSR view hygiene, `cover_image_url` and `external_links` `http(s)` scheme validation. |
 | **`test_blog_community.py`** | Blog upvote toggling (`POST /blogs/{id}/upvote`), top-level comment posting, nested 1-level thread replies (`parent_id`), comment tree retrieval (`GET /blogs/{id}/comments`), and soft-deletion with content masking. |
 | **`test_blog_visibility.py`** | Public feed filtering (only published articles visible), author/admin draft access, and unlisted article direct link retrieval. |
-| **`test_research_papers.py`** | Research paper article kind, paper metadata (authors, venue, paper_url), validation against web links, and converting articles to papers. |
+| **`test_research_papers.py`** | Research paper article kind, paper metadata (`paper_type`, authors, venue, `paper_url`), admin approval to publish, validation against unsafe links, and converting articles to papers. |
 | **`test_blog_schema.py`** | Blog schemas, slug formatting, and reading time estimation. |
 
 ---
@@ -150,7 +151,7 @@ The frontend CI/CD pipeline runs unit tests via `node --test` (compiled through 
 | **`discovery-api.test.mjs`** | Ensures public article reads and idea jar listings execute without requiring auth tokens; verifies authenticated idea submission; and validates random approved idea draw requests (`GET /ideas/random`). |
 | **`contribution-api.test.mjs`** | Tests member contribution history requests, cursor-based pagination, and status filters. |
 | **`cache.test.mjs`** | Validates client-side memory cache TTL expiration, cache hits, and tag-based invalidation across interrelated subsystems. |
-| **`auth-flow.test.mjs`** | Tests Firebase token persistence and auth state synchronization. |
+| **`auth-flow.test.mjs`** | Tests Google popup error handling, YUVI private `#link_token=` parsing, and strict `isSstEmail` domain validation (`@sst.scaler.com` / `@scaler.com` only). |
 | **`batch-year.test.mjs`** | Parses student emails and batch years into graduation seasons and academic classifications. |
 | **`event-matrix.test.mjs`** | Validates hackathon evaluation matrix column sorting, custom scores, and attendance cell updates. |
 | **`event-batches.test.mjs`** | Tests batch-level event eligibility rules and restrictions. |

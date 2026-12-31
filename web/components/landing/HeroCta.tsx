@@ -1,6 +1,7 @@
 "use client";
 
 import { LandingButton } from "./Primitives";
+import { isSstEmail } from "@/lib/auth-flow";
 import { useAuth } from "@/lib/useAuth";
 
 export default function HeroCta({
@@ -9,7 +10,7 @@ export default function HeroCta({
   variant?: "hero" | "closing";
 }) {
   const { user } = useAuth();
-  const isLoggedIn = Boolean(user);
+  const isLoggedIn = Boolean(user && isSstEmail(user.email));
 
   if (variant === "closing") {
     return (

@@ -1,0 +1,55 @@
+.wrap {
+  margin: 1.75rem 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.badge {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--brand);
+}
+
+.reload {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-2);
+  padding: 0.2rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.reload:hover {
+  border-color: var(--brand-line);
+  color: var(--ink);
+}
+
+.frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: #141414;
+}
+
+.caption {
+  padding: 0.65rem 0.95rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 0.85rem;
+  text-align: center;
+}

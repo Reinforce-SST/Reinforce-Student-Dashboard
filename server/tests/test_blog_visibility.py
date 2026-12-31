@@ -13,7 +13,12 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.security import get_current_user, get_optional_current_user
+from app.api.security import (
+    get_current_user,
+    get_optional_current_user,
+    get_optional_reader_user,
+    get_reader_user,
+)
 from app.api.v1.endpoints import blogs
 from tests.helpers.nested_firestore import NestedFirestore
 
@@ -48,7 +53,9 @@ class BlogVisibilityTests(unittest.TestCase):
         app = FastAPI()
         app.include_router(blogs.router, prefix="/api/v1")
         app.dependency_overrides[get_optional_current_user] = lambda: self.user
+        app.dependency_overrides[get_optional_reader_user] = lambda: self.user
         app.dependency_overrides[get_current_user] = lambda: self.user
+        app.dependency_overrides[get_reader_user] = lambda: self.user
         self.client = TestClient(app)
 
     def listed(self, **params):

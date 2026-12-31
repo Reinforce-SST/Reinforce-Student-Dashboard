@@ -1,0 +1,190 @@
+.dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: min(480px, calc(100vw - 2rem));
+  width: 100%;
+  color: inherit;
+}
+
+.dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+  background: rgba(0, 0, 0, 0.74);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.modal {
+  position: relative;
+  background: linear-gradient(170deg, #231E14, #18140D);
+  border: 1px solid #3A3220;
+  border-radius: 16px;
+  padding: 1.6rem;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72);
+}
+
+.closeBtn {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid #2E2718;
+  background: #14110B;
+  color: #CBC3B2;
+  display: grid;
+  place-items: center;
+}
+
+.closeBtn:hover {
+  color: #FFFFFF;
+  border-color: rgba(229, 183, 49, 0.5);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding-right: 2.2rem;
+}
+
+.avatar,
+.avatarFallback {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  object-fit: cover;
+  border: 2px solid rgba(229, 183, 49, 0.35);
+}
+
+.avatarFallback {
+  display: grid;
+  place-items: center;
+  background: rgba(229, 183, 49, 0.14);
+  color: #E5B731;
+  font-weight: 800;
+  font-size: 1.35rem;
+}
+
+.identity {
+  min-width: 0;
+}
+
+.name {
+  font-family: var(--font-sans);
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  line-height: 1.25;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
+
+.roleBadge,
+.memberBadge,
+.metaBadge {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 0.16rem 0.52rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.roleBadge {
+  background: rgba(229, 183, 49, 0.14);
+  color: #E5B731;
+  border: 1px solid rgba(229, 183, 49, 0.38);
+}
+
+.memberBadge {
+  background: rgba(255, 255, 255, 0.07);
+  color: #FFFFFF;
+  border: 1px solid #3A3220;
+}
+
+.metaBadge {
+  color: #958C77;
+  border: 1px solid #2E2718;
+}
+
+.bio {
+  margin-top: 1.05rem;
+  color: #CBC3B2;
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+.section {
+  margin-top: 1.2rem;
+  padding-top: 1rem;
+  border-top: 1px solid #2E2718;
+}
+
+.sectionTitle {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #958C77;
+  margin-bottom: 0.65rem;
+}
+
+.skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.skillChip {
+  font-size: 0.78rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 6px;
+  background: #14110B;
+  border: 1px solid #2E2718;
+  color: #CBC3B2;
+}
+
+.connections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.connectionLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  padding: 0.44rem 0.8rem;
+  border-radius: 9px;
+  background: #14110B;
+  border: 1px solid #3A3220;
+  color: #FFFFFF;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.connectionLink:hover {
+  border-color: #E5B731;
+  color: #E5B731;
+  background: rgba(229, 183, 49, 0.08);
+}
+
+.muted {
+  margin-top: 0.85rem;
+  color: #958C77;
+  font-size: 0.88rem;
+}

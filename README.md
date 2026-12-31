@@ -12,11 +12,14 @@
 
 ---
 
-The public site, member workspace, and FastAPI service live here. Members can
+The public site, member workspace, and FastAPI service live here. Anyone can
+browse tracks, open-source projects, public articles (`/articles`), and reviewed
+research papers & preprints (`/research`), and sign in with Google to like or
+comment. Verified SST members can publish articles, submit research for review,
 explore events and project groups, manage a profile, file and follow tickets,
-read articles, submit ideas, and see contribution history. Admins can manage
-members, publish events and banners, award merit points, review tickets and
-ideas, and publish articles.
+submit ideas, and see contribution history. Admins can manage members, publish
+events and banners, award merit points, review tickets, ideas, and research
+submissions, and moderate publications.
 
 ## Current status
 
@@ -50,9 +53,9 @@ servers; the browser calls the API with a Firebase ID token.
 
 | Directory | Purpose |
 |---|---|
-| [`web/`](web/) | Next.js public site, `/auth`, dashboard, admin console |
+| [`web/`](web/) | Next.js public site (`/`, `/tracks`, `/projects`, `/articles`, `/research`), `/write` studio, `/auth`, dashboard, admin console |
 | [`server/`](server/) | FastAPI routes and Firestore services |
-| [`docs/`](docs/) | Data contract, workflows, and verification |
+| [`docs/`](docs/) | Data contract, publications & auth architecture, workflows, test map, and verification |
 
 ## Run locally
 

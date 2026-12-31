@@ -17,6 +17,13 @@ export async function googleSignIn(popup: () => Promise<unknown>) {
   }
 }
 
+export const SST_EMAIL_DOMAINS = ["@sst.scaler.com", "@scaler.com"] as const;
+
+export function isSstEmail(email?: string | null): boolean {
+  const normalized = (email ?? "").trim().toLowerCase();
+  return Boolean(normalized) && SST_EMAIL_DOMAINS.some((domain) => normalized.endsWith(domain));
+}
+
 export function readLink(hash: string, search: string) {
   const query = new URLSearchParams(search);
   const value = new URLSearchParams(hash.replace(/^#/, "")).get("link_token") ?? query.get("link_token");
