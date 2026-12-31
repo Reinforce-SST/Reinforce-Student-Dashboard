@@ -635,6 +635,7 @@ class EventDocument(BaseModel):
     matrix_is_public: bool = False
     matrix_is_pinned: bool = False
     can_access_matrix: Optional[bool] = None
+    quiz_id: Optional[str] = None
     status: str = EventStatus.DRAFT.value
     created_by: Optional[str] = None
     created_at: Optional[str] = None
@@ -658,6 +659,7 @@ class EventSummary(BaseModel):
     banner_badge_text: Optional[str] = None
     banner_cta_text: Optional[str] = None
     banner_cta_url: Optional[str] = None
+    quiz_id: Optional[str] = None
     status: str
 
 
