@@ -18,6 +18,94 @@ import styles from "./AdminQuizzes.module.css";
 
 const LETTERS = ["A", "B", "C", "D", "E", "F"];
 
+const SAMPLE_JSON = JSON.stringify(
+  [
+    {
+      prompt: "Which mechanism allows Transformers to weigh token relationships in parallel?",
+      options: ["Self-Attention", "Recurrent Gates", "Max Pooling", "Batch Norm"],
+      correct_option_index: 0,
+      explanation: "Self-attention computes pairwise token weights in parallel.",
+    },
+    {
+      prompt: "What is the time complexity of standard scaled dot-product attention in sequence length N?",
+      options: ["O(N)", "O(N log N)", "O(N^2)", "O(1)"],
+      correct_option_index: 2,
+      explanation: "Each token attends to every other token giving O(N^2).",
+    },
+  ],
+  null,
+  2
+);
+
+function parseJsonQuestionsClient(rawText: string): QuizQuestionInput[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (err) {
+    throw new Error(`Invalid JSON: ${err instanceof Error ? err.message : "syntax error"}`);
+  }
+
+  const list =
+    Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === "object" && Array.isArray((parsed as { questions?: unknown }).questions)
+      ? (parsed as { questions: unknown[] }).questions
+      : null;
+
+  if (!list || list.length === 0) {
+    throw new Error("JSON must be a non-empty array of question objects (or { \"questions\": [...] }).");
+  }
+  if (list.length > 50) {
+    throw new Error("A quiz can have at most 50 questions.");
+  }
+
+  return list.map((item, idx) => {
+    const label = `Question #${idx + 1}`;
+    if (!item || typeof item !== "object") {
+      throw new Error(`${label} must be an object.`);
+    }
+    const obj = item as Record<string, unknown>;
+    const prompt = String(obj.prompt ?? obj.question ?? "").trim();
+    if (!prompt) throw new Error(`${label} is missing a "prompt" (or "question") string.`);
+
+    if (!Array.isArray(obj.options)) {
+      throw new Error(`${label} must have an "options" array of 2–6 strings.`);
+    }
+    const options = obj.options.map((o) => String(o ?? "").trim()).filter(Boolean);
+    if (options.length < 2 || options.length > 6) {
+      throw new Error(`${label} must have between 2 and 6 non-empty options.`);
+    }
+
+    const rawCorrect = obj.correct_option_index ?? obj.correct_index ?? obj.answer ?? obj.correct;
+    let correctIdx = -1;
+    if (typeof rawCorrect === "number" && Number.isInteger(rawCorrect)) {
+      correctIdx = rawCorrect;
+    } else if (typeof rawCorrect === "string") {
+      const cleaned = rawCorrect.trim();
+      if (/^\d+$/.test(cleaned)) {
+        correctIdx = Number(cleaned);
+      } else if (/^[A-Fa-f]$/.test(cleaned)) {
+        correctIdx = cleaned.toUpperCase().charCodeAt(0) - 65;
+      } else {
+        correctIdx = options.findIndex((o) => o.toLowerCase() === cleaned.toLowerCase());
+      }
+    }
+    if (correctIdx < 0 || correctIdx >= options.length) {
+      throw new Error(
+        `${label} has invalid "correct_option_index" / "answer" (use 0–${options.length - 1}, A–${LETTERS[options.length - 1]}, or exact option text).`
+      );
+    }
+
+    const explanation = obj.explanation ? String(obj.explanation).trim() : "";
+    return {
+      prompt,
+      options,
+      correct_option_index: correctIdx,
+      explanation,
+    };
+  });
+}
+
 const SAMPLE_CSV = [
   "prompt,option_a,option_b,option_c,option_d,correct,explanation",
   "Which mechanism allows Transformers to weigh token relationships in parallel?,Self-Attention,Recurrent Gates,Max Pooling,Batch Norm,A,Self-attention computes pairwise token weights in parallel.",
@@ -119,7 +207,7 @@ export default function AdminQuizzesClient() {
 
   // Bulk import state (outside <form>)
   const [showImport, setShowImport] = useState(false);
-  const [importFormat, setImportFormat] = useState<"json" | "csv">("csv");
+  const [importFormat, setImportFormat] = useState<"json" | "csv">("json");
   const [importText, setImportText] = useState("");
   const [importing, setImporting] = useState(false);
 
@@ -342,26 +430,42 @@ export default function AdminQuizzesClient() {
     }
   };
 
-  const handleBulkImport = async () => {
-    if (!user || !importText.trim()) return;
+  const handleBulkImport = async (strategy: "replace" | "append") => {
+    if (!importText.trim()) return;
     setImporting(true);
     setError(null);
+    setSuccess(null);
     try {
-      const token = await user.getIdToken();
-      const res = await api.adminParseQuizImport(token, importFormat, importText);
-      setQuestions(
-        res.questions.map((q) => ({
+      let parsed: QuizQuestionInput[];
+      if (importFormat === "json") {
+        parsed = parseJsonQuestionsClient(importText);
+      } else {
+        if (!user) return;
+        const token = await user.getIdToken();
+        const res = await api.adminParseQuizImport(token, "csv", importText);
+        parsed = res.questions.map((q) => ({
           prompt: q.prompt,
           options: q.options,
           correct_option_index: q.correct_option_index,
           explanation: q.explanation || "",
-        }))
-      );
+        }));
+      }
+
+      if (strategy === "append") {
+        setQuestions((prev) => {
+          const nonEmpty = prev.filter((q) => q.prompt.trim().length > 0);
+          const combined = [...nonEmpty, ...parsed];
+          return combined.slice(0, 50);
+        });
+        setSuccess(`Appended ${parsed.length} question${parsed.length === 1 ? "" : "s"}! Review below and save.`);
+      } else {
+        setQuestions(parsed);
+        setSuccess(`Loaded ${parsed.length} question${parsed.length === 1 ? "" : "s"}! Review below and save.`);
+      }
       setShowImport(false);
       setImportText("");
-      setSuccess(`Imported ${res.count} questions! Review below and save.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to parse uploaded questions");
+      setError(err instanceof Error ? err.message : "Failed to parse pasted questions");
     } finally {
       setImporting(false);
     }
@@ -630,9 +734,9 @@ export default function AdminQuizzesClient() {
             <div className={styles.panel}>
               <div className={styles.panelHeader}>
                 <div>
-                  <h2 className={styles.sectionHeading}>Bulk Question Importer (CSV / JSON)</h2>
+                  <h2 className={styles.sectionHeading}>Bulk Add Questions (Paste JSON / CSV)</h2>
                   <p className={styles.subtitle}>
-                    Paste or upload a CSV/JSON file to populate all 10 questions in one click.
+                    Paste a JSON array or upload a `.json` / `.csv` file to append or replace questions instantly.
                   </p>
                 </div>
                 <button
@@ -640,7 +744,7 @@ export default function AdminQuizzesClient() {
                   className={styles.secondaryBtn}
                   onClick={() => setShowImport((v) => !v)}
                 >
-                  {showImport ? "Hide Importer" : "Open Bulk Importer"}
+                  {showImport ? "Hide Bulk Add" : "Paste JSON / CSV"}
                 </button>
               </div>
               {showImport && (
@@ -652,12 +756,12 @@ export default function AdminQuizzesClient() {
                       value={importFormat}
                       onChange={(e) => setImportFormat(e.target.value as "json" | "csv")}
                     >
-                      <option value="csv">CSV Format</option>
                       <option value="json">JSON Format</option>
+                      <option value="csv">CSV Format</option>
                     </select>
                     <label className={styles.fileUploadLabel}>
                       <MemberIcon name="download" size={14} />
-                      <span>Choose .csv / .json file</span>
+                      <span>Upload .json / .csv</span>
                       <input
                         type="file"
                         accept=".csv,.json,.txt"
@@ -665,6 +769,16 @@ export default function AdminQuizzesClient() {
                         onChange={handleFileUpload}
                       />
                     </label>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      onClick={() => {
+                        setImportFormat("json");
+                        setImportText(SAMPLE_JSON);
+                      }}
+                    >
+                      Load Sample JSON
+                    </button>
                     <button
                       type="button"
                       className={styles.secondaryBtn}
@@ -678,11 +792,11 @@ export default function AdminQuizzesClient() {
                   </div>
                   <textarea
                     className={styles.textarea}
-                    style={{ minHeight: "130px", fontFamily: "var(--font-mono, monospace)" }}
+                    style={{ minHeight: "150px", fontFamily: "var(--font-mono, monospace)" }}
                     placeholder={
-                      importFormat === "csv"
-                        ? "prompt,option_a,option_b,option_c,option_d,correct,explanation"
-                        : '[{"prompt":"...","options":["A","B","C","D"],"correct_option_index":0,"explanation":"..."}]'
+                      importFormat === "json"
+                        ? '[\n  {\n    "prompt": "Your question here?",\n    "options": ["Option A", "Option B", "Option C", "Option D"],\n    "correct_option_index": 0,\n    "explanation": "Optional explanation"\n  }\n]'
+                        : "prompt,option_a,option_b,option_c,option_d,correct,explanation"
                     }
                     value={importText}
                     onChange={(e) => setImportText(e.target.value)}
@@ -692,9 +806,17 @@ export default function AdminQuizzesClient() {
                       type="button"
                       className={styles.primaryBtn}
                       disabled={importing || !importText.trim()}
-                      onClick={() => void handleBulkImport()}
+                      onClick={() => void handleBulkImport("append")}
                     >
-                      {importing ? "Parsing…" : "Parse & Populate Questions"}
+                      {importing ? "Parsing…" : "Append Questions"}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={importing || !importText.trim()}
+                      onClick={() => void handleBulkImport("replace")}
+                    >
+                      Replace All Questions
                     </button>
                   </div>
                 </div>
