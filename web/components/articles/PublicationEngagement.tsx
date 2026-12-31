@@ -38,6 +38,7 @@ export default function PublicationEngagement({
   initialViews: number;
 }) {
   const { user, token, signOut } = useAuth();
+  const [isAdmin, setIsAdmin] = useState(false);
   const [upvotes, setUpvotes] = useState(initialUpvotes);
   const [isUpvoted, setIsUpvoted] = useState(false);
   const [upvoting, setUpvoting] = useState(false);
@@ -66,6 +67,25 @@ export default function PublicationEngagement({
       if (res.ok) setViews((v) => v + 1);
     });
   }, [blogId, slug]);
+
+  useEffect(() => {
+    if (!user) {
+      setIsAdmin(false);
+      return;
+    }
+    let active = true;
+    user
+      .getIdTokenResult()
+      .then((res) => {
+        if (active) setIsAdmin(res.claims?.admin === true);
+      })
+      .catch(() => {
+        if (active) setIsAdmin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   // Fetch initial upvote state when signed in
   useEffect(() => {
@@ -204,6 +224,7 @@ export default function PublicationEngagement({
 
   function renderComment(comment: PublicationComment, isReply = false) {
     const isOwn = Boolean(user && comment.author_uid && user.uid === comment.author_uid);
+    const canDelete = isOwn || isAdmin;
     const isEditing = editingId === comment.id;
 
     return (
@@ -247,25 +268,25 @@ export default function PublicationEngagement({
                 </button>
               )}
               {isOwn && (
-                <>
-                  <button
-                    type="button"
-                    className={styles.inlineBtn}
-                    onClick={() => {
-                      setEditingId(comment.id);
-                      setEditDraft(comment.content);
-                    }}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.inlineBtnDanger}
-                    onClick={() => void handleDeleteComment(comment.id)}
-                  >
-                    Delete
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className={styles.inlineBtn}
+                  onClick={() => {
+                    setEditingId(comment.id);
+                    setEditDraft(comment.content);
+                  }}
+                >
+                  Edit
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  className={styles.inlineBtnDanger}
+                  onClick={() => void handleDeleteComment(comment.id)}
+                >
+                  Delete
+                </button>
               )}
             </div>
           )}

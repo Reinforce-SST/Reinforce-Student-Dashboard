@@ -37,9 +37,18 @@ const SANITIZE_SCHEMA = {
   ],
   attributes: {
     ...defaultSchema.attributes,
-    code: [...(defaultSchema.attributes?.code ?? []), ["className"]],
-    span: [...(defaultSchema.attributes?.span ?? []), ["className"]],
-    div: [...(defaultSchema.attributes?.div ?? []), ["className"]],
+    code: [
+      ...(defaultSchema.attributes?.code ?? []),
+      ["className", /^language-[a-z0-9_+-]+$/i, "math-inline", "math-display"],
+    ],
+    span: [
+      ...(defaultSchema.attributes?.span ?? []),
+      ["className", "math-inline", "math-display"],
+    ],
+    div: [
+      ...(defaultSchema.attributes?.div ?? []),
+      ["className", "math-display"],
+    ],
     details: ["open"],
     abbr: ["title"],
     img: ["src", "alt", "title", "width", "height", "loading"],
@@ -111,11 +120,16 @@ const components: Components = {
   h4: shift(5),
   h5: shift(6),
   h6: shift(6),
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer nofollow">
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => {
+    const isExternal = typeof href === "string" && /^https?:\/\//i.test(href);
+    return isExternal ? (
+      <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+        {children}
+      </a>
+    ) : (
+      <a href={href}>{children}</a>
+    );
+  },
   img: ({ src, alt, title }) => {
     const cleanSrc = typeof src === "string" ? src.trim() : "";
     if (!cleanSrc) return null;
