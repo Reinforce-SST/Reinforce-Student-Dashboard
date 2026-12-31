@@ -11,15 +11,22 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.security import get_current_user, get_optional_current_user
+from app.api.security import (
+    get_current_user,
+    get_optional_current_user,
+    get_optional_reader_user,
+    get_reader_user,
+)
 from app.api.v1.endpoints import blogs
 from app.services import contributions as contribution_service
 from tests.helpers.fake_firestore import run_transaction
 from tests.helpers.nested_firestore import NestedFirestore
 
 AUTHOR = {"uid": "uid_author", "email": "author@sst.scaler.com"}
+ADMIN = {"uid": "uid_admin", "email": "admin@sst.scaler.com", "admin": True}
 
 PAPER = {
+    "paper_type": "paper",
     "authors": ["Ada Rao", "Vik Iyer"],
     "venue": "NeurIPS 2025 Workshop",
     "paper_url": "https://arxiv.org/abs/2509.01234",
@@ -44,7 +51,9 @@ class ResearchPaperTests(unittest.TestCase):
         app = FastAPI()
         app.include_router(blogs.router, prefix="/api/v1")
         app.dependency_overrides[get_current_user] = lambda: self.user
+        app.dependency_overrides[get_reader_user] = lambda: self.user
         app.dependency_overrides[get_optional_current_user] = lambda: self.user
+        app.dependency_overrides[get_optional_reader_user] = lambda: self.user
         self.client = TestClient(app)
 
     def create(self, **overrides):
@@ -79,7 +88,13 @@ class ResearchPaperTests(unittest.TestCase):
 
     def test_the_feed_filters_by_kind(self):
         self.create(title="An ordinary article")
-        self.create(title="A real paper", kind="research_paper", paper=PAPER)
+        # Research papers submitted by non-admins enter pending_review until approved.
+        pending = self.create(title="A real paper", kind="research_paper", paper=PAPER)
+        self.assertEqual(pending.json()["status"], "pending_review")
+        self.user = dict(ADMIN)
+        self.client.post(f"/api/v1/blogs/{pending.json()['id']}/review", json={"action": "approve"})
+        self.user = dict(AUTHOR)
+
         kinds = lambda **params: sorted(item["title"] for item in self.client.get("/api/v1/blogs", params=params).json()["items"])
         self.assertEqual(kinds(), ["A real paper", "An ordinary article"])
         self.assertEqual(kinds(kind="research_paper"), ["A real paper"])
