@@ -1,17 +1,33 @@
-# Platform documentation
+# Platform Documentation
 
-Start with the [repository overview](../README.md). These documents describe
-the current contract and operational checks:
+Documentation is organized into **three layers of depth** so humans and AI agents can orient quickly at a high level and drill down only where needed.
 
-| Document | Use it for |
+---
+
+## Layer 1 — System Overview & Engineering Standards (Start Here)
+
+| Document | Purpose |
 |---|---|
-| [Firestore data contract](DATA_CONTRACT.md) | Shared Dashboard/YUVI documents and ownership rules |
-| [SPG workflow](SPG_WORKFLOW.md) | Registration, creation, reports, and known gaps |
-| [Admin roles](ADMIN_ROLES.md) | Admin claim and image-upload setup |
-| [Verification and rollout](verification.md) | Local checks and live acceptance |
+| [Architecture Overview](ARCHITECTURE.md) | System topology (`web/`, `server/`, `YUVI`), auth boundaries, and "where does X live?" map |
+| [Coding & Modularization Standards](CODING_STANDARDS.md) | File-size limits, decomposition rules, backward-compatible facade patterns, and shared-utility registry |
 
-[`BACKEND_DATA_MODEL_PROPOSAL.md`](BACKEND_DATA_MODEL_PROPOSAL.md),
-[`CONTRIBUTION_SCHEMA.md`](CONTRIBUTION_SCHEMA.md), and files in
-[`superpowers/`](superpowers/) and [`verification/landing/`](verification/landing/)
-record earlier designs or test runs. Read their dates and commit references;
-they are not deployment instructions.
+## Layer 2 — Surface Deep-Dives
+
+| Document | Purpose |
+|---|---|
+| [Backend Architecture (`server/`)](BACKEND_ARCHITECTURE.md) | FastAPI router map, `endpoints/events/` package structure, services, schemas, caching, and security dependencies |
+| [Frontend Architecture (`web/`)](FRONTEND_ARCHITECTURE.md) | Next.js routes, `lib/api/` domain modules, auth/caching lifecycle, URL sanitization, and reusable dashboard components |
+
+## Layer 3 — Shared Contracts, Workflows & Runbooks
+
+| Document | Purpose |
+|---|---|
+| [Firestore Data Contract](DATA_CONTRACT.md) | Shared Dashboard/YUVI collections, document shapes, timestamp rules, and ownership invariants |
+| [SPG Workflow](SPG_WORKFLOW.md) | Registration, approval, progress reports, and milestone lifecycles |
+| [Admin Roles](ADMIN_ROLES.md) | Firebase custom claim provisioning (`admin: true`) and media upload setup |
+| [CI & Tests Map](CI_TESTS_MAP.md) | Test suites, fixtures, and CI gate coverage |
+| [Verification & Rollout](verification.md) | Local checks and live deployment acceptance steps |
+
+---
+
+> **Historical docs**: [`BACKEND_DATA_MODEL_PROPOSAL.md`](BACKEND_DATA_MODEL_PROPOSAL.md), [`CONTRIBUTION_SCHEMA.md`](CONTRIBUTION_SCHEMA.md), [`superpowers/`](superpowers/), and [`verification/landing/`](verification/landing/) record earlier designs or test runs. Check their dates before relying on them.

@@ -57,6 +57,34 @@ only; API authorization comes exclusively from the verified Firebase
 grant API privileges; only the separate Admin control updates the Firebase claim.
 Existing member documents without `role_label` remain valid.
 
+### `discord_links/{discord_id}` — uniqueness index
+
+Written and deleted atomically inside the same Firestore transaction as `users/{uid}`
+by `server/app/services/discord_link.py` (`consume_link` / `unlink_member`) and cleaned
+up by YUVI's `UserManager.unlink_user`. Guarantees a single Discord ID cannot be bound
+to multiple Firebase accounts simultaneously:
+
+```jsonc
+{
+  "uid": "firebase_uid",
+  "discord_id": "123456789012345678",
+  "updated_at": "ISO-8601"
+}
+```
+
+### Cross-service internal bridge webhooks (Dashboard ↔ YUVI)
+
+All internal service calls authenticate with `X-Internal-Secret` matching
+`BOT_INTERNAL_SECRET` (UTF-8 `secrets.compare_digest`):
+
+- `POST /internal/verify-success` (API → YUVI): Grants verified/kickoff roles and DMs confirmation.
+- `POST /internal/unlink-discord` (API → YUVI): Strips `VERIFIED_ROLE_ID` and `KICKOFF_ROLE_ID` when a member unlinks on the Dashboard.
+- `POST /tickets/create-thread` (API → YUVI): Creates a private Discord thread for a dashboard-opened ticket.
+- `POST /tickets/relay-message` (API → YUVI): Relays a web message into the linked Discord thread.
+- `POST /tickets/status-sync` (API → YUVI): Archives & locks the Discord thread on `closed`/`resolved` and unarchives & unlocks on `open`/`in_progress`.
+- `POST /tickets/notify-admin` (API → YUVI): Posts new-ticket alerts to `ADMIN_NOTIFICATIONS_CHANNEL_ID`.
+- `POST /api/v1/tickets/internal/bot-sync/{ticket_id}` (YUVI → API): Syncs Discord thread messages back to Firestore (native UTC `Timestamp`).
+
 `batch_year` is the four-digit graduation year. New event records keep the legacy
 field name `eligibility.allowed_years`, but its values are graduation years. The
 four choices advance on July 1 in the `Asia/Kolkata` timezone. New event records
