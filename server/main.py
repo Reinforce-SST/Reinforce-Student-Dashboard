@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -17,15 +19,45 @@ from app.api.v1.endpoints import (
     banners,
     learning_resources,
     invitations,
+    quizzes,
 )
+from app.services.firebase import get_db
+from app.services.quizzes import check_and_announce_live_quizzes
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
+
+
+async def _quiz_announcement_loop() -> None:
+    """Periodically announce scheduled weekly quizzes once their start time arrives."""
+    while True:
+        try:
+            db = get_db()
+            await asyncio.to_thread(check_and_announce_live_quizzes, db)
+        except Exception as exc:
+            logger.debug("Quiz announcement poll skipped: %s", exc)
+        await asyncio.sleep(60)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    task = asyncio.create_task(_quiz_announcement_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
 app = FastAPI(
     docs_url="/docs" if settings.docs_enabled else None,
     redoc_url="/redoc" if settings.docs_enabled else None,
     openapi_url="/openapi.json" if settings.docs_enabled else None,
+    lifespan=_lifespan,
 )
-logger = logging.getLogger(__name__)
 
 
 class InternalErrorResponse:
@@ -120,6 +152,7 @@ app.include_router(events.router, prefix=API_PREFIX)
 app.include_router(banners.router, prefix=API_PREFIX)
 app.include_router(learning_resources.router, prefix=API_PREFIX)
 app.include_router(invitations.router, prefix=API_PREFIX)
+app.include_router(quizzes.router, prefix=API_PREFIX)
 
 
 @app.get("/")

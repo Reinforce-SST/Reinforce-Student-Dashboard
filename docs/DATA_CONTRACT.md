@@ -118,6 +118,36 @@ Older API clients that update only legacy fields preserve the id list. Public
 event pages show linked resources that are published; hidden or deleted links
 remain absent from public responses.
 
+Events auto-created by the Weekly Quiz scheduler also carry an optional
+`quiz_id` (`string | null`) pointing to `quizzes/{quiz_id}` (`event_type: "Weekly Quiz"`,
+`track: "misc"`, `format: "online"`).
+
+---
+
+## `quizzes/{quiz_id}` & `quiz_attempts/{quiz_id}_{firebase_uid}`
+
+Weekly quizzes are owned by this API. YUVI does not read or write either collection;
+it only receives `POST /quizzes/announce` webhooks (authenticated with `X-Internal-Secret`)
+when a scheduled quiz goes live, posting to `ANNOUNCEMENTS_CHANNEL_ID` (or
+`QUIZ_ANNOUNCEMENTS_CHANNEL_ID`).
+
+- `quizzes/{quiz_id}` (`quiz_<12 hex>`): stores `week_number`, `title` (default
+  `"Week {week_number} Quiz"`), `topic`, `description`, `event_id`, `starts_at`,
+  `ends_at`, `status` (`draft | scheduled | archived`), `points_per_question`
+  (default `1`), `time_limit_minutes` (optional, default `null`), `reveal_answers`
+  (`on_submit | after_close`, default `on_submit`), `shuffle_questions`,
+  `questions` (`[{ id, prompt, options, correct_option_index, explanation }]`),
+  `announced_at`, `created_by`, `created_at`, and `updated_at`. Non-admin API
+  responses strip `correct_option_index` and `explanation` until answers are revealed.
+- `quiz_attempts/{quiz_id}_{firebase_uid}`: deterministic composite ID enforcing
+  one attempt per canonical user (`users/{uid}` with `id == uid`) per quiz.
+  Stores `quiz_id`, `user_id`, `status` (`in_progress | submitted`),
+  `question_order`, `answers`, `score`, `max_score`, `points_awarded`,
+  `contribution_id`, `started_at`, `expires_at`, and `submitted_at`.
+- Merit points (`score * points_per_question`) are always awarded under
+  `ContributionTrack.MISC` (`category: "participation"`) through
+  `server/app/services/contributions.py` and synced to `users/{uid}.points`.
+
 ---
 
 ## `discord_link_tokens/{sha256(token)}`
