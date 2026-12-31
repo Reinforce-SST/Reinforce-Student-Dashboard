@@ -14,6 +14,11 @@ export type BlogStatus =
   | "archived"
   | "unlisted";
 
+export type ExternalLink = {
+  label: string;
+  url: string;
+};
+
 export type PaperDetails = {
   paper_type: PaperCategory;
   authors: string[];
@@ -37,6 +42,7 @@ export type PublicationSummary = {
   author_name?: string | null;
   author_avatar?: string | null;
   tags: string[];
+  external_links?: ExternalLink[];
   reading_time_minutes: number;
   status: BlogStatus;
   rejection_reason?: string | null;
@@ -252,6 +258,7 @@ export const publicationsApi = {
       content: string;
       cover_image_url?: string | null;
       tags: string[];
+      external_links?: ExternalLink[];
       status: BlogStatus;
       kind: ArticleKind;
       paper?: PaperDetails | null;
@@ -274,6 +281,7 @@ export const publicationsApi = {
       content: string;
       cover_image_url: string | null;
       tags: string[];
+      external_links: ExternalLink[];
       status: BlogStatus;
       kind: ArticleKind;
       paper: PaperDetails | null;
