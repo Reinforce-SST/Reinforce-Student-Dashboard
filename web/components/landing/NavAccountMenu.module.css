@@ -1,0 +1,204 @@
+.signedOutWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.signInBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.52rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid #3A3220;
+  background: #18140D;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.signInBtn:hover:not(:disabled) {
+  border-color: #E5B731;
+  background: rgba(229, 183, 49, 0.1);
+  color: #F5CB4A;
+}
+
+.signInBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.inlineError {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 240px;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  background: #1C1010;
+  color: #fca5a5;
+  font-size: 0.78rem;
+  z-index: 80;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+}
+
+.skeleton {
+  display: inline-block;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #231E14;
+  border: 1px solid #2E2718;
+}
+
+.accountWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.avatarBtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  padding: 0;
+  border: 2px solid rgba(229, 183, 49, 0.45);
+  background: #1C1810;
+  overflow: hidden;
+  display: inline-grid;
+  place-items: center;
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+
+.avatarBtn:hover {
+  border-color: #E5B731;
+  transform: scale(1.04);
+}
+
+.avatarImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatarInitial {
+  color: #E5B731;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.dropdown {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 260px;
+  border-radius: 14px;
+  border: 1px solid #3A3220;
+  background: linear-gradient(170deg, #231E14, #17130C);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+  z-index: 90;
+}
+
+.dropdownHeader {
+  padding: 0.95rem 1rem 0.85rem;
+  border-bottom: 1px solid #2E2718;
+}
+
+.headerNameRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.userName {
+  font-size: 0.92rem;
+  color: #FFFFFF;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sstPill,
+.readerPill {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.sstPill {
+  background: rgba(229, 183, 49, 0.15);
+  border: 1px solid rgba(229, 183, 49, 0.4);
+  color: #E5B731;
+}
+
+.readerPill {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid #3A3220;
+  color: #CBC3B2;
+}
+
+.userEmail {
+  margin-top: 0.25rem;
+  font-size: 0.78rem;
+  color: #958C77;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuItems {
+  padding: 0.45rem;
+  display: grid;
+  gap: 0.2rem;
+}
+
+.menuLink,
+.menuDanger {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 0.52rem 0.7rem;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: #E5E1D8;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.menuLink:hover {
+  background: rgba(229, 183, 49, 0.1);
+  color: #F5CB4A;
+}
+
+.menuDanger {
+  color: #fca5a5;
+}
+
+.menuDanger:hover {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.readerHint {
+  padding: 0.45rem 0.7rem 0.55rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #958C77;
+}
+
+.divider {
+  height: 1px;
+  background: #2E2718;
+  margin: 0.3rem 0.35rem;
+}
