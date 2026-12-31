@@ -310,6 +310,55 @@ class TestWeeklyQuizzes(unittest.TestCase):
         self.assertEqual(analytics.participants[0].full_name, "Ada Lovelace")
         self.assertEqual(analytics.question_stats[0].accuracy_pct, 100.0)
 
+    def test_admin_only_quiz_hides_from_students_and_skips_auto_announce(self):
+        quiz = self._create_live_quiz(topic="Internal Dry Run", admin_only=True)
+        # Linked event stays draft
+        event_doc = self.db.data[f"events/{quiz.event_id}"]
+        self.assertEqual(event_doc["status"], "draft")
+
+        # Regular student cannot see or start it
+        student_list = quiz_service.list_quizzes_for_user(
+            self.db, user_id="student-1", is_admin=False, now=self.now
+        )
+        self.assertEqual(student_list, [])
+        with self.assertRaises(quiz_service.QuizError) as ctx:
+            quiz_service.start_attempt(
+                self.db,
+                quiz_id=quiz.id,
+                user_id="student-1",
+                is_admin=False,
+                now=self.now,
+                runner=_run_tx,
+            )
+        self.assertEqual(ctx.exception.status_code, 404)
+
+        # Admin can see and start it
+        admin_list = quiz_service.list_quizzes_for_user(
+            self.db, user_id="student-1", is_admin=True, now=self.now
+        )
+        self.assertEqual(len(admin_list), 1)
+        self.assertTrue(admin_list[0].admin_only)
+        started = quiz_service.start_attempt(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            is_admin=True,
+            now=self.now,
+            runner=_run_tx,
+        )
+        self.assertEqual(len(started.questions), 3)
+
+        # Auto-announcer skips admin-only quizzes
+        sent = []
+        announced = quiz_service.check_and_announce_live_quizzes(
+            self.db,
+            now=self.now,
+            runner=_run_tx,
+            sender=lambda p: sent.append(p) or True,
+        )
+        self.assertEqual(announced, [])
+        self.assertEqual(sent, [])
+
 
 if __name__ == "__main__":
     unittest.main()

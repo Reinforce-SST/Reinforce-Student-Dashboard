@@ -255,7 +255,9 @@ def _parse_option_index(raw: Any, options: List[str]) -> int:
     raise QuizError(400, f"Unrecognized correct answer value: {text!r}")
 
 
-def _linked_event_status(quiz_status: str) -> str:
+def _linked_event_status(quiz_status: str, admin_only: bool = False) -> str:
+    if admin_only:
+        return EventStatus.DRAFT.value
     if quiz_status == QuizStatus.SCHEDULED.value:
         return EventStatus.PUBLISHED.value
     if quiz_status == QuizStatus.ARCHIVED.value:
@@ -315,7 +317,7 @@ def _sync_linked_event(
             track="general",
         ).model_dump(),
         "quiz_id": quiz_id,
-        "status": _linked_event_status(quiz_doc["status"]),
+        "status": _linked_event_status(quiz_doc["status"], bool(quiz_doc.get("admin_only", False))),
         "created_by": admin_id,
         "created_at": created_at,
         "updated_at": now_iso,
@@ -428,6 +430,7 @@ def _to_quiz_summary(
             quiz.get("reveal_answers", QuizRevealPolicy.ON_SUBMIT.value)
         ),
         shuffle_questions=bool(quiz.get("shuffle_questions", True)),
+        admin_only=bool(quiz.get("admin_only", False)),
         announced_at=quiz.get("announced_at"),
         my_attempt=_attempt_summary(attempt) if attempt else None,
     )
@@ -461,6 +464,7 @@ def create_quiz(
         "time_limit_minutes": payload.time_limit_minutes,
         "reveal_answers": payload.reveal_answers.value,
         "shuffle_questions": payload.shuffle_questions,
+        "admin_only": payload.admin_only,
         "questions": normalized_questions,
         "announced_at": None,
         "created_by": admin_id,
@@ -472,8 +476,8 @@ def create_quiz(
     quiz_doc["event_id"] = event_id
     db.collection(QUIZZES_COLLECTION).document(quiz_id).set(quiz_doc)
 
-    # If the quiz is scheduled and already live right now, announce immediately (best-effort)
-    if compute_quiz_phase(quiz_doc, current) == "live":
+    # If the quiz is scheduled, public (not admin_only), and already live right now, announce immediately
+    if compute_quiz_phase(quiz_doc, current) == "live" and not quiz_doc.get("admin_only", False):
         try:
             announced_at = announce_quiz_to_discord(db, quiz_id, now=current)
             if announced_at:
@@ -584,6 +588,8 @@ def update_quiz(
         updated["reveal_answers"] = payload.reveal_answers.value
     if payload.shuffle_questions is not None:
         updated["shuffle_questions"] = payload.shuffle_questions
+    if payload.admin_only is not None:
+        updated["admin_only"] = payload.admin_only
     if payload.questions is not None:
         updated["questions"] = _normalize_questions(payload.questions)
 
@@ -604,6 +610,7 @@ def update_quiz(
     if (
         compute_quiz_phase(updated, current) == "live"
         and not updated.get("announced_at")
+        and not updated.get("admin_only", False)
     ):
         try:
             announced_at = announce_quiz_to_discord(db, quiz_id, now=current)
@@ -646,7 +653,7 @@ def delete_quiz(
 
 
 def list_quizzes_for_user(
-    db: Any, *, user_id: str, now: Optional[datetime] = None
+    db: Any, *, user_id: str, is_admin: bool = False, now: Optional[datetime] = None
 ) -> List[QuizSummary]:
     current = now or utcnow()
     attempts_by_quiz: Dict[str, Dict[str, Any]] = {}
@@ -665,6 +672,8 @@ def list_quizzes_for_user(
         data = snap.to_dict() or {}
         data.setdefault("id", snap.id)
         if data.get("status") != QuizStatus.SCHEDULED.value:
+            continue
+        if data.get("admin_only", False) and not is_admin:
             continue
         summaries.append(
             _to_quiz_summary(data, attempt=attempts_by_quiz.get(data["id"]), now=current)
@@ -711,11 +720,18 @@ def get_quiz_for_admin(
 
 
 def get_quiz_for_user(
-    db: Any, *, quiz_id: str, user_id: str, now: Optional[datetime] = None
+    db: Any,
+    *,
+    quiz_id: str,
+    user_id: str,
+    is_admin: bool = False,
+    now: Optional[datetime] = None,
 ) -> QuizDetailResponse:
     current = now or utcnow()
     quiz_doc = _load_quiz(db, quiz_id)
     if quiz_doc.get("status") != QuizStatus.SCHEDULED.value:
+        raise QuizError(404, "Quiz not found")
+    if quiz_doc.get("admin_only", False) and not is_admin:
         raise QuizError(404, "Quiz not found")
 
     attempt_id = f"{quiz_id}_{user_id}"
@@ -754,6 +770,7 @@ def start_attempt(
     *,
     quiz_id: str,
     user_id: str,
+    is_admin: bool = False,
     now: Optional[datetime] = None,
     runner: Optional[Callable[[Any, Callable[[Any], Any]], Any]] = None,
 ) -> QuizStartResponse:
@@ -762,6 +779,8 @@ def start_attempt(
         raise QuizError(403, "Complete your dashboard profile before taking a quiz.")
 
     quiz_doc = _load_quiz(db, quiz_id)
+    if quiz_doc.get("admin_only", False) and not is_admin:
+        raise QuizError(404, "Quiz not available.")
     phase = compute_quiz_phase(quiz_doc, current)
     if phase == "upcoming":
         raise QuizError(400, "This quiz has not started yet.")
@@ -832,6 +851,7 @@ def submit_attempt(
     quiz_id: str,
     user_id: str,
     answers: Dict[str, int],
+    is_admin: bool = False,
     now: Optional[datetime] = None,
     runner: Optional[Callable[[Any, Callable[[Any], Any]], Any]] = None,
 ) -> QuizSubmitResponse:
@@ -841,6 +861,8 @@ def submit_attempt(
 
     quiz_doc = _load_quiz(db, quiz_id)
     if quiz_doc.get("status") != QuizStatus.SCHEDULED.value:
+        raise QuizError(404, "Quiz not available.")
+    if quiz_doc.get("admin_only", False) and not is_admin:
         raise QuizError(404, "Quiz not available.")
 
     starts_at = _parse_iso(quiz_doc["starts_at"])
@@ -1123,7 +1145,7 @@ def check_and_announce_live_quizzes(
     ):
         data = snap.to_dict() or {}
         data.setdefault("id", snap.id)
-        if data.get("announced_at"):
+        if data.get("announced_at") or data.get("admin_only", False):
             continue
         if compute_quiz_phase(data, current) != "live":
             continue

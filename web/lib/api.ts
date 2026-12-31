@@ -2564,6 +2564,7 @@ export type QuizSummary = {
   time_limit_minutes?: number | null;
   reveal_answers: QuizRevealPolicy;
   shuffle_questions: boolean;
+  admin_only?: boolean;
   announced_at?: string | null;
   my_attempt?: QuizAttemptSummary | null;
 };
@@ -2612,6 +2613,7 @@ export type QuizCreatePayload = {
   time_limit_minutes?: number | null;
   reveal_answers?: QuizRevealPolicy;
   shuffle_questions?: boolean;
+  admin_only?: boolean;
   questions: QuizQuestionInput[];
 };
 

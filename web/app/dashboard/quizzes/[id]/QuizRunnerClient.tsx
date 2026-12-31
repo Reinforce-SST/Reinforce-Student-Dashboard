@@ -175,6 +175,11 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
               {formatCountdown(remainingMs)}
             </span>
           )}
+          {quiz.admin_only && (
+            <span className={styles.upcomingBadge} style={{ color: "#f59e0b", borderColor: "rgba(245,158,11,0.45)" }}>
+              Admin Only
+            </span>
+          )}
           {quiz.phase === "live" && !isSubmitted && (
             <span className={styles.liveBadge}>● Live</span>
           )}

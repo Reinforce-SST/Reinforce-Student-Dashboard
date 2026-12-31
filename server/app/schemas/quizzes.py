@@ -126,6 +126,7 @@ class QuizCreate(BaseModel):
     time_limit_minutes: Optional[int] = Field(default=None, ge=1, le=240)
     reveal_answers: QuizRevealPolicy = QuizRevealPolicy.ON_SUBMIT
     shuffle_questions: bool = True
+    admin_only: bool = False
     questions: List[QuizQuestionInput] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
@@ -152,6 +153,7 @@ class QuizUpdate(BaseModel):
     clear_time_limit: bool = False
     reveal_answers: Optional[QuizRevealPolicy] = None
     shuffle_questions: Optional[bool] = None
+    admin_only: Optional[bool] = None
     questions: Optional[List[QuizQuestionInput]] = Field(default=None, max_length=50)
 
 
@@ -202,6 +204,7 @@ class QuizSummary(BaseModel):
     time_limit_minutes: Optional[int] = None
     reveal_answers: QuizRevealPolicy
     shuffle_questions: bool
+    admin_only: bool = False
     announced_at: Optional[str] = None
     my_attempt: Optional[QuizAttemptSummary] = None
 

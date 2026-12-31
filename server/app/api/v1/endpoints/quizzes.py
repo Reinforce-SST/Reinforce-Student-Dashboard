@@ -169,7 +169,11 @@ def list_quizzes(
     current_user: dict = Depends(get_current_user),
 ) -> List[QuizSummary]:
     db = get_db()
-    return quiz_service.list_quizzes_for_user(db, user_id=current_user["uid"])
+    return quiz_service.list_quizzes_for_user(
+        db,
+        user_id=current_user["uid"],
+        is_admin=bool(current_user.get("admin") is True),
+    )
 
 
 @router.get("/{quiz_id}", response_model=QuizDetailResponse)
@@ -180,7 +184,10 @@ def get_quiz(
     db = get_db()
     try:
         return quiz_service.get_quiz_for_user(
-            db, quiz_id=quiz_id, user_id=current_user["uid"]
+            db,
+            quiz_id=quiz_id,
+            user_id=current_user["uid"],
+            is_admin=bool(current_user.get("admin") is True),
         )
     except quiz_service.QuizError as exc:
         _raise_http(exc)
@@ -194,7 +201,10 @@ def start_quiz_attempt(
     db = get_db()
     try:
         return quiz_service.start_attempt(
-            db, quiz_id=quiz_id, user_id=current_user["uid"]
+            db,
+            quiz_id=quiz_id,
+            user_id=current_user["uid"],
+            is_admin=bool(current_user.get("admin") is True),
         )
     except quiz_service.QuizError as exc:
         _raise_http(exc)
@@ -213,6 +223,7 @@ def submit_quiz_attempt(
             quiz_id=quiz_id,
             user_id=current_user["uid"],
             answers=payload.answers,
+            is_admin=bool(current_user.get("admin") is True),
         )
     except quiz_service.QuizError as exc:
         _raise_http(exc)

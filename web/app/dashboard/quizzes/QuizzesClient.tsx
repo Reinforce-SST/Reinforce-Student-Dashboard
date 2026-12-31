@@ -86,6 +86,11 @@ export default function QuizzesClient() {
                 <div className={styles.heroTop}>
                   <div className={styles.badgeRow}>
                     <span className={styles.liveBadge}>● Live Now</span>
+                    {quiz.admin_only && (
+                      <span className={styles.upcomingBadge} style={{ color: "#f59e0b", borderColor: "rgba(245,158,11,0.45)" }}>
+                        Admin Only
+                      </span>
+                    )}
                     {submitted && (
                       <span className={styles.completedBadge}>
                         <MemberIcon name="check" size={13} />

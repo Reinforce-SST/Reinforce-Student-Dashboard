@@ -79,6 +79,7 @@ export default function AdminQuizzesClient() {
   const [timeLimit, setTimeLimit] = useState<string>("");
   const [revealAnswers, setRevealAnswers] = useState<QuizRevealPolicy>("on_submit");
   const [shuffleQuestions, setShuffleQuestions] = useState<boolean>(true);
+  const [adminOnly, setAdminOnly] = useState<boolean>(false);
   const [questions, setQuestions] = useState<QuizQuestionInput[]>([EMPTY_QUESTION()]);
   const [saving, setSaving] = useState(false);
 
@@ -141,6 +142,7 @@ export default function AdminQuizzesClient() {
     setTimeLimit("");
     setRevealAnswers("on_submit");
     setShuffleQuestions(true);
+    setAdminOnly(false);
     setQuestions(Array.from({ length: 10 }, () => EMPTY_QUESTION()));
     setShowImport(false);
     setMode("editor");
@@ -166,6 +168,7 @@ export default function AdminQuizzesClient() {
       setTimeLimit(detail.time_limit_minutes ? String(detail.time_limit_minutes) : "");
       setRevealAnswers(detail.reveal_answers);
       setShuffleQuestions(detail.shuffle_questions);
+      setAdminOnly(Boolean(detail.admin_only));
       setQuestions(
         detail.questions.length > 0
           ? detail.questions.map((q) => ({
@@ -242,6 +245,7 @@ export default function AdminQuizzesClient() {
           clear_time_limit: parsedLimit === null,
           reveal_answers: revealAnswers,
           shuffle_questions: shuffleQuestions,
+          admin_only: adminOnly,
         });
         setSuccess("Quiz updated and linked event synced.");
       } else {
@@ -257,6 +261,7 @@ export default function AdminQuizzesClient() {
           time_limit_minutes: parsedLimit,
           reveal_answers: revealAnswers,
           shuffle_questions: shuffleQuestions,
+          admin_only: adminOnly,
           questions: cleanedQuestions,
         });
         setSuccess("Quiz created and linked event published!");
@@ -411,6 +416,11 @@ export default function AdminQuizzesClient() {
                     >
                       {quiz.phase}
                     </span>
+                    {quiz.admin_only && (
+                      <span className={styles.badge} style={{ color: "#f59e0b", borderColor: "rgba(245,158,11,0.45)" }}>
+                        Admin Only
+                      </span>
+                    )}
                     {quiz.announced_at && (
                       <span className={styles.badge}>Discord Announced</span>
                     )}
@@ -534,17 +544,31 @@ export default function AdminQuizzesClient() {
               <h2 className={styles.sectionHeading}>
                 {editingId ? `Edit ${title || "Quiz"}` : `Create Week ${weekNumber} Quiz`}
               </h2>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                onClick={() => {
-                  const win = nextWeekISTWindow();
-                  setStartsAt(win.start);
-                  setEndsAt(win.end);
-                }}
-              >
-                <MemberIcon name="calendar" size={14} /> Set Next Mon–Sun (IST)
-              </button>
+              <div className={styles.btnRow}>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={() => {
+                    const now = new Date();
+                    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+                    setStartsAt(toISTInput(now));
+                    setEndsAt(toISTInput(tomorrow));
+                  }}
+                >
+                  <MemberIcon name="clock" size={14} /> Start Now (24h Test)
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={() => {
+                    const win = nextWeekISTWindow();
+                    setStartsAt(win.start);
+                    setEndsAt(win.end);
+                  }}
+                >
+                  <MemberIcon name="calendar" size={14} /> Set Next Mon–Sun (IST)
+                </button>
+              </div>
             </div>
 
             <div className={styles.formGrid}>
@@ -662,6 +686,15 @@ export default function AdminQuizzesClient() {
                 onChange={(e) => setShuffleQuestions(e.target.checked)}
               />
               <span>Shuffle question order per student</span>
+            </label>
+
+            <label className={styles.checkboxRow}>
+              <input
+                type="checkbox"
+                checked={adminOnly}
+                onChange={(e) => setAdminOnly(e.target.checked)}
+              />
+              <span>Admin-only (testing mode — hides quiz &amp; event from students and skips auto Discord announcement)</span>
             </label>
 
             {/* Questions Editor */}
