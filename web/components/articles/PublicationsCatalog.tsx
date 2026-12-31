@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { isSstEmail } from "@/lib/auth-flow";
+import { useAuth } from "@/lib/useAuth";
 import {
   isSafeHttpUrl,
   publicationsApi,
@@ -46,6 +48,8 @@ export default function PublicationsCatalog({
 }) {
   const isResearch = kind === "research_paper";
   const basePath = isResearch ? "/research" : "/articles";
+  const { user } = useAuth();
+  const canPublish = Boolean(user && isSstEmail(user.email));
 
   const [items, setItems] = useState<PublicationSummary[]>(initialItems);
   const [total, setTotal] = useState(initialTotal);
@@ -278,12 +282,14 @@ export default function PublicationsCatalog({
               <option value="views">Most Viewed</option>
             </select>
 
-            <Link
-              href={isResearch ? "/write?kind=research_paper" : "/write?kind=article"}
-              className={styles.writeCta}
-            >
-              {isResearch ? "+ Submit Research" : "+ Write an Article"}
-            </Link>
+            {canPublish && (
+              <Link
+                href={isResearch ? "/write?kind=research_paper" : "/write?kind=article"}
+                className={styles.writeCta}
+              >
+                {isResearch ? "+ Submit Research" : "+ Write an Article"}
+              </Link>
+            )}
           </div>
         </div>
 
@@ -363,12 +369,14 @@ export default function PublicationsCatalog({
                 ? "No published research work matches your filter yet."
                 : "No published articles match your filter yet."}
             </p>
-            <Link
-              href={isResearch ? "/write?kind=research_paper" : "/write?kind=article"}
-              className={styles.writeCta}
-            >
-              {isResearch ? "Submit the first paper" : "Write the first article"}
-            </Link>
+            {canPublish && (
+              <Link
+                href={isResearch ? "/write?kind=research_paper" : "/write?kind=article"}
+                className={styles.writeCta}
+              >
+                {isResearch ? "Submit the first paper" : "Write the first article"}
+              </Link>
+            )}
           </div>
         ) : (
           <>
