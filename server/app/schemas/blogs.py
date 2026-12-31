@@ -101,6 +101,14 @@ CoverImageUrl = Annotated[
 ]
 
 
+class ExternalLink(BaseModel):
+    """External platform link attached to an article or research post (e.g. arXiv, Medium, GitHub, Colab)."""
+    model_config = ConfigDict(extra="forbid")
+
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    url: PaperUrl
+
+
 class PaperDetails(BaseModel):
     """What makes a research paper citable: category, who wrote it, where, and the link."""
     model_config = ConfigDict(extra="forbid")
@@ -129,6 +137,7 @@ class BlogBase(BaseModel):
     summary: BlogSummaryStr
     cover_image_url: CoverImageUrl = None
     tags: List[str] = Field(default_factory=list, max_length=10)
+    external_links: List[ExternalLink] = Field(default_factory=list, max_length=8)
     status: BlogStatus = BlogStatus.DRAFT
 
 
@@ -157,6 +166,7 @@ class BlogUpdate(BaseModel):
     cover_image_url: CoverImageUrl = None
     content: Optional[NonBlankStr] = None
     tags: Optional[List[str]] = Field(default=None, max_length=10)
+    external_links: Optional[List[ExternalLink]] = Field(default=None, max_length=8)
     status: Optional[BlogStatus] = None
     # Checked against the stored article by the endpoint, since either may be
     # omitted and the result is what has to agree.
@@ -186,6 +196,7 @@ class BlogDocument(BaseModel):
     author_name: Optional[str] = None
     author_avatar: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
+    external_links: List[ExternalLink] = Field(default_factory=list)
     reading_time_minutes: int = 1
     status: BlogStatus = BlogStatus.DRAFT
     rejection_reason: Optional[str] = None
@@ -210,6 +221,7 @@ class BlogSummary(BaseModel):
     author_name: Optional[str] = None
     author_avatar: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
+    external_links: List[ExternalLink] = Field(default_factory=list)
     reading_time_minutes: int
     status: BlogStatus
     rejection_reason: Optional[str] = None

@@ -563,6 +563,9 @@ this collection.
   "author_name": "string | null",       // display name only, never raw email
   "author_avatar": "http(s) URL | null",
   "tags": ["lowercase-tag"],            // up to 10
+  "external_links": [                   // up to 8 (arXiv, Medium, GitHub, Colab, Hugging Face, etc.)
+    { "label": "string (1-60)", "url": "http(s) URL" }
+  ],
   "reading_time_minutes": 3,
   "status": "draft | pending_review | published | rejected | archived | unlisted",
   "rejection_reason": "string | null",  // exposed only to author and admins

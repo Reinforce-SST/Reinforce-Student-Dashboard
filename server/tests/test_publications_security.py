@@ -209,6 +209,32 @@ class PublicationsWorkflowTests(unittest.TestCase):
         })
         self.assertEqual(res.status_code, 422)
 
+    def test_external_links_persist_and_reject_unsafe_schemes(self):
+        self.user = dict(AUTHOR)
+        bad = self.client.post("/api/v1/blogs", json={
+            "title": "Bad External Link",
+            "summary": "Trying a javascript external link.",
+            "content": "Body.",
+            "external_links": [{"label": "Medium", "url": "javascript:alert(1)"}],
+            "status": "draft",
+        })
+        self.assertEqual(bad.status_code, 422)
+
+        ok = self.client.post("/api/v1/blogs", json={
+            "title": "Article With Links",
+            "summary": "Cross-posted on Medium with Colab notebook.",
+            "content": "Body.",
+            "external_links": [
+                {"label": "Medium", "url": "https://medium.com/@reinforce/guide"},
+                {"label": "GitHub", "url": "https://github.com/Reinforce-SST/demo"},
+            ],
+            "status": "published",
+        })
+        self.assertEqual(ok.status_code, 201, ok.text)
+        links = ok.json()["external_links"]
+        self.assertEqual(len(links), 2)
+        self.assertEqual(links[0]["label"], "Medium")
+
 
 if __name__ == "__main__":
     unittest.main()

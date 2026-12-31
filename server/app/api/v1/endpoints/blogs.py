@@ -33,6 +33,7 @@ from app.schemas.blogs import (
     CommentResponse,
     CommentTreeResponse,
     CommentUpdate,
+    ExternalLink,
     UpvoteToggleResponse,
     calculate_reading_time,
 )
@@ -130,6 +131,7 @@ def _to_blog_summary(
         author_name=author_name,
         author_avatar=author_avatar,
         tags=data.get("tags") or [],
+        external_links=_stored_external_links(data.get("external_links")),
         reading_time_minutes=int(data.get("reading_time_minutes") or 1),
         status=data.get("status") or BlogStatus.DRAFT,
         rejection_reason=data.get("rejection_reason") if show_mod else None,
@@ -142,6 +144,18 @@ def _to_blog_summary(
         kind=data.get("kind") or BlogKind.ARTICLE,
         paper=_stored_paper(data.get("paper")),
     )
+
+
+def _stored_external_links(raw: Any) -> List[ExternalLink]:
+    if not isinstance(raw, list):
+        return []
+    links: List[ExternalLink] = []
+    for item in raw:
+        try:
+            links.append(ExternalLink.model_validate(item))
+        except Exception:
+            continue
+    return links[:8]
 
 
 def _stored_paper(raw: Any) -> Optional[PaperDetails]:
@@ -496,6 +510,7 @@ def create_blog(
         "author_name": author_name,
         "author_avatar": author_avatar,
         "tags": [t.lower().strip() for t in blog_in.tags if t.strip()],
+        "external_links": [link.model_dump() for link in blog_in.external_links],
         "reading_time_minutes": reading_time,
         "status": effective_status.value,
         "rejection_reason": None,
@@ -559,6 +574,8 @@ def update_blog(
         updates["reading_time_minutes"] = calculate_reading_time(blog_in.content)
     if blog_in.tags is not None:
         updates["tags"] = [t.lower().strip() for t in blog_in.tags if t.strip()]
+    if blog_in.external_links is not None:
+        updates["external_links"] = [link.model_dump() for link in blog_in.external_links]
     if blog_in.slug is not None:
         updates["slug"] = slugify(blog_in.slug)
 
