@@ -24,7 +24,9 @@ from app.schemas.events import (
     EventEligibility,
     EventFormat,
     EventParticipationConfig,
+    EventResources,
     EventSchedule,
+    EventStats,
     EventStatus,
     EventTrack,
     ParticipationMode,
@@ -327,6 +329,8 @@ def _sync_linked_event(
     if getattr(existing, "exists", False):
         event_ref.set(event_payload, merge=True)
     else:
+        event_payload["stats"] = EventStats().model_dump()
+        event_payload["resources"] = EventResources().model_dump()
         event_ref.set(event_payload)
 
     # Reserve slug best-effort so slug lookups match Event conventions

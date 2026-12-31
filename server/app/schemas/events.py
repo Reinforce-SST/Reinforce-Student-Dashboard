@@ -653,8 +653,8 @@ class EventSummary(BaseModel):
     track: str
     format: str
     schedule: EventSchedule
-    venue_info: VenueInfo
-    stats: EventStats
+    venue_info: VenueInfo = Field(default_factory=VenueInfo)
+    stats: EventStats = Field(default_factory=EventStats)
     banner_url: Optional[str] = None
     banner_badge_text: Optional[str] = None
     banner_cta_text: Optional[str] = None

@@ -96,6 +96,10 @@ class TestWeeklyQuizzes(unittest.TestCase):
         self.assertEqual(event_doc["track"], "misc")
         self.assertEqual(event_doc["quiz_id"], q1.id)
         self.assertEqual(event_doc["status"], "published")
+        # Linked event must validate cleanly against EventSummary and EventDocument
+        from app.schemas.events import EventDocument, EventSummary
+        self.assertEqual(EventSummary(**event_doc).quiz_id, q1.id)
+        self.assertEqual(EventDocument(**event_doc).quiz_id, q1.id)
 
         q2 = self._create_live_quiz(topic="Transformers")
         self.assertEqual(q2.week_number, 2)
