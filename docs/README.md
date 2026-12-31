@@ -6,8 +6,10 @@ the current contract and operational checks:
 | Document | Use it for |
 |---|---|
 | [Firestore data contract](DATA_CONTRACT.md) | Shared Dashboard/YUVI documents and ownership rules |
+| [Publications & reader auth](PUBLICATIONS.md) | Public `/articles` & `/research` hubs, `/write` studio, research review, XSS sandboxing, and two-tier Google OAuth |
 | [SPG workflow](SPG_WORKFLOW.md) | Registration, creation, reports, and known gaps |
 | [Admin roles](ADMIN_ROLES.md) | Admin claim and image-upload setup |
+| [CI/CD test suite map](CI_TESTS_MAP.md) | Backend and frontend test coverage inventory |
 | [Verification and rollout](verification.md) | Local checks and live acceptance |
 
 [`BACKEND_DATA_MODEL_PROPOSAL.md`](BACKEND_DATA_MODEL_PROPOSAL.md),
