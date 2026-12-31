@@ -235,6 +235,28 @@ class PublicationsWorkflowTests(unittest.TestCase):
         self.assertEqual(len(links), 2)
         self.assertEqual(links[0]["label"], "Medium")
 
+    def test_slug_update_cannot_hijack_another_publications_slug(self):
+        self.user = dict(AUTHOR)
+        first = self.client.post("/api/v1/blogs", json={
+            "title": "Original Post",
+            "slug": "taken-slug",
+            "summary": "First published post with canonical slug.",
+            "content": "Body 1.",
+            "status": "published",
+        })
+        self.assertEqual(first.status_code, 201)
+
+        self.user = dict(OTHER_SST)
+        second = self.client.post("/api/v1/blogs", json={
+            "title": "Second Post",
+            "summary": "Another user's post.",
+            "content": "Body 2.",
+            "status": "draft",
+        }).json()
+
+        hijack = self.client.put(f"/api/v1/blogs/{second['id']}", json={"slug": "taken-slug"})
+        self.assertEqual(hijack.status_code, 409)
+
 
 if __name__ == "__main__":
     unittest.main()

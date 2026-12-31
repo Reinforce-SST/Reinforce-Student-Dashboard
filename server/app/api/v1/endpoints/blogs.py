@@ -577,7 +577,18 @@ def update_blog(
     if blog_in.external_links is not None:
         updates["external_links"] = [link.model_dump() for link in blog_in.external_links]
     if blog_in.slug is not None:
-        updates["slug"] = slugify(blog_in.slug)
+        new_slug = slugify(blog_in.slug)
+        if new_slug != data.get("slug"):
+            conflicts = [
+                d for d in db.collection(BLOGS_COLLECTION).where("slug", "==", new_slug).limit(2).stream()
+                if d.id != blog_id
+            ]
+            if conflicts:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="That URL slug is already in use by another publication.",
+                )
+            updates["slug"] = new_slug
 
     if blog_in.kind is not None or blog_in.paper is not None:
         # Turning a paper back into an article drops its details rather than

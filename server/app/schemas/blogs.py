@@ -22,6 +22,7 @@ from pydantic import (
 # ---------------------------------------------------------------------------
 
 NonBlankStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+BlogContentStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150_000)]
 BlogTitleStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
 BlogSummaryStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=500)]
 CommentContentStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
@@ -146,7 +147,7 @@ class BlogCreate(BlogBase):
     model_config = ConfigDict(extra="forbid")
 
     slug: Optional[SlugStr] = None  # Auto-derived from title if omitted
-    content: NonBlankStr            # Full Markdown content
+    content: BlogContentStr         # Full Markdown content (max 150 KB)
     kind: BlogKind = BlogKind.ARTICLE
     paper: Optional[PaperDetails] = None
 
@@ -164,7 +165,7 @@ class BlogUpdate(BaseModel):
     slug: Optional[SlugStr] = None
     summary: Optional[BlogSummaryStr] = None
     cover_image_url: CoverImageUrl = None
-    content: Optional[NonBlankStr] = None
+    content: Optional[BlogContentStr] = None
     tags: Optional[List[str]] = Field(default=None, max_length=10)
     external_links: Optional[List[ExternalLink]] = Field(default=None, max_length=8)
     status: Optional[BlogStatus] = None
@@ -272,7 +273,7 @@ class CommentCreate(BaseModel):
         default=None,
         description="null for root comments, or the ID of the root comment for replies."
     )
-    reply_to_user: Optional[str] = Field(
+    reply_to_user: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]] = Field(
         default=None,
         description="Username/handle mention if replying within a thread (e.g. '@Jane')."
     )
