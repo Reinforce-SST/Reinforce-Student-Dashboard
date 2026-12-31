@@ -12,6 +12,12 @@ security = HTTPBearer(auto_error=False)
 ALLOWED_DOMAINS = ("@sst.scaler.com", "@scaler.com")
 
 
+def is_sst_email(email: Optional[str]) -> bool:
+    """Return True if the email belongs to an allowed SST / Scaler domain."""
+    normalized = (email or "").lower().strip()
+    return bool(normalized) and any(normalized.endswith(domain) for domain in ALLOWED_DOMAINS)
+
+
 def _secret_matches(provided: Optional[str], expected: Optional[str]) -> bool:
     if not provided or not expected:
         return False
@@ -24,7 +30,11 @@ def _secret_matches(provided: Optional[str], expected: Optional[str]) -> bool:
     )
 
 
-def _verify_credential(cred: HTTPAuthorizationCredentials) -> dict:
+def _verify_credential(
+    cred: HTTPAuthorizationCredentials,
+    *,
+    require_sst_domain: bool = True,
+) -> dict:
     if not cred:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -40,9 +50,10 @@ def _verify_credential(cred: HTTPAuthorizationCredentials) -> dict:
             clock_skew_seconds=60,
         )
 
-        # Restrict login to SST / Scaler emails
         email = (decoded_token.get("email") or "").lower().strip()
-        if not any(email.endswith(domain) for domain in ALLOWED_DOMAINS):
+        sst_member = is_sst_email(email)
+
+        if require_sst_domain and not sst_member:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="An SST/Scaler email (@sst.scaler.com or @scaler.com) is required for club access.",
@@ -50,9 +61,13 @@ def _verify_credential(cred: HTTPAuthorizationCredentials) -> dict:
         if decoded_token.get("email_verified") is not True:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Verify your college email before signing in.",
+                detail="Verify your email address before signing in.",
             )
 
+        decoded_token["is_sst_member"] = sst_member
+        # Defense in depth: a non-SST reader account can never carry club admin privileges.
+        if not sst_member:
+            decoded_token["admin"] = False
         return decoded_token
 
     except auth.UserDisabledError:
@@ -78,7 +93,7 @@ def get_current_user(
 ) -> dict:
     """Authenticate via Firebase ID token or internal bot secret.
 
-    Fails closed: requires either a valid bot secret or verified Firebase credential.
+    Fails closed: requires either a valid bot secret or verified SST Firebase credential.
     Note: Internal bot identity does NOT grant global human admin privileges.
     """
     settings = get_settings()
@@ -88,6 +103,7 @@ def get_current_user(
                 "uid": "yuvi-bot",
                 "email": "bot@sst.scaler.com",
                 "is_bot": True,
+                "is_sst_member": True,
                 "admin": False,
             }
         raise HTTPException(
@@ -96,7 +112,7 @@ def get_current_user(
         )
 
     if cred:
-        user = _verify_credential(cred)
+        user = _verify_credential(cred, require_sst_domain=True)
         user["is_bot"] = False
         return user
 
@@ -110,10 +126,37 @@ def get_optional_current_user(
     cred: Optional[HTTPAuthorizationCredentials] = Depends(security),
     x_internal_secret: Optional[str] = Header(None, alias="X-Internal-Secret"),
 ) -> dict | None:
-    """Return a verified user when supplied, otherwise allow public access."""
+    """Return a verified SST user when supplied, otherwise allow public access."""
     if cred is None and not x_internal_secret:
         return None
     return get_current_user(cred=cred, x_internal_secret=x_internal_secret)
+
+
+def get_reader_user(
+    cred: Optional[HTTPAuthorizationCredentials] = Depends(security),
+) -> dict:
+    """Authenticate any verified Google/Firebase user for public reader interactions
+    (likes and comments on public articles and research papers).
+
+    Never grants club membership or admin access to non-SST accounts.
+    """
+    if not cred:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sign in with Google to interact with publications.",
+        )
+    user = _verify_credential(cred, require_sst_domain=False)
+    user["is_bot"] = False
+    return user
+
+
+def get_optional_reader_user(
+    cred: Optional[HTTPAuthorizationCredentials] = Depends(security),
+) -> dict | None:
+    """Return any verified Google/Firebase user when supplied, else None."""
+    if cred is None:
+        return None
+    return get_reader_user(cred=cred)
 
 
 def verify_internal_bot_secret(
