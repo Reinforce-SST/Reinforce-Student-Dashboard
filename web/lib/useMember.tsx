@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { api, type StudentProfile, type ProfileUpdate } from "./api";
+import { isSstEmail } from "./auth-flow";
 import { useAuth } from "./useAuth";
 import { appCache } from "./cache";
 import MemberLoading from "@/components/dashboard/MemberLoading";
@@ -48,8 +49,9 @@ function writeProfileSnapshot(identity: string, profile: StudentProfile): void {
 export function MemberProvider({ children }: { children: ReactNode }) {
   const { token, user, signOut } = useAuth();
   const identity = user?.uid;
+  const nonSstReader = Boolean(user && !isSstEmail(user.email));
   const [state, setState] = useState<{ identity: string; profile?: StudentProfile; error?: string } | null>(() => {
-    if (!token || !identity) return null;
+    if (!token || !identity || nonSstReader) return null;
     const cached = appCache.get<StudentProfile>(`member:me:${identity}`)?.data ?? readProfileSnapshot(identity);
     return cached ? { identity, profile: cached } : null;
   });
@@ -57,7 +59,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
   const [signOutError, setSignOutError] = useState("");
 
   useEffect(() => {
-    if (!token || !identity) return;
+    if (!token || !identity || nonSstReader) return;
     let active = true;
     const cacheKey = `member:me:${identity}`;
     const snap = appCache.get<StudentProfile>(cacheKey)?.data ?? readProfileSnapshot(identity);
@@ -89,7 +91,39 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [token, identity, attempt]);
+  }, [token, identity, nonSstReader, attempt]);
+
+  if (nonSstReader) {
+    return (
+      <main className={`${styles.page} ${styles.recovery}`}>
+        <section className={styles.card}>
+          <h1 className={styles.title}>SST account required</h1>
+          <p className={styles.muted}>
+            You are signed in as {user?.email} for reading, liking, and commenting. The Reinforce
+            member dashboard requires an @sst.scaler.com or @scaler.com account.
+          </p>
+          <div className={styles.actions}>
+            <button
+              className={styles.button}
+              onClick={async () => {
+                try {
+                  await signOut();
+                } catch {
+                  setSignOutError("Could not sign out. Please try again.");
+                }
+              }}
+            >
+              Sign out &amp; switch account
+            </button>
+            <Link className={`${styles.button} ${styles.secondary}`} href="/articles">
+              Back to Articles
+            </Link>
+          </div>
+          {signOutError && <p role="alert">{signOutError}</p>}
+        </section>
+      </main>
+    );
+  }
 
   if (!token || !identity || state?.identity !== identity) return <MemberLoading message="Opening your dashboard…" />;
   if (!state.profile) return <main className={`${styles.page} ${styles.recovery}`}><section className={styles.card}>
