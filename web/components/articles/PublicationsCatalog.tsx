@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   isSafeHttpUrl,
@@ -10,6 +10,14 @@ import {
   type PublicationSummary,
 } from "@/lib/publications";
 import AuthorChip from "./AuthorChip";
+import {
+  CloseIcon,
+  CommentIcon,
+  detectPlatform,
+  HeartIcon,
+  PlatformIcon,
+  SearchIcon,
+} from "./PlatformIcons";
 import styles from "./Publications.module.css";
 
 function formatDate(iso?: string | null): string {
@@ -22,6 +30,8 @@ function formatDate(iso?: string | null): string {
     year: "numeric",
   });
 }
+
+type SortMode = "latest" | "likes" | "views";
 
 export default function PublicationsCatalog({
   kind,
@@ -45,7 +55,10 @@ export default function PublicationsCatalog({
   const [search, setSearch] = useState("");
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [paperType, setPaperType] = useState<PaperCategory | "all">("all");
+  const [sortBy, setSortBy] = useState<SortMode>("latest");
   const [loading, setLoading] = useState(false);
+
+  const mountedRef = useRef(false);
 
   const allTags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -90,17 +103,146 @@ export default function PublicationsCatalog({
     }
   }
 
+  // Live debounced search
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      void fetchFiltered({ nextSearch: search, nextPage: 1 });
+    }, 300);
+    return () => window.clearTimeout(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  const sortedItems = useMemo(() => {
+    const copy = [...items];
+    if (sortBy === "likes") {
+      copy.sort((a, b) => b.stats.upvote_count - a.stats.upvote_count);
+    } else if (sortBy === "views") {
+      copy.sort((a, b) => b.stats.view_count - a.stats.view_count);
+    }
+    return copy;
+  }, [items, sortBy]);
+
+  const hasActiveFilter = Boolean(search.trim() || activeTag || (isResearch && paperType !== "all"));
+  const showFeatured = !hasActiveFilter && page === 1 && sortBy === "latest" && sortedItems.length >= 2;
+  const featuredItem = showFeatured ? sortedItems[0] : null;
+  const gridItems = showFeatured ? sortedItems.slice(1) : sortedItems;
+
+  function renderCard(item: PublicationSummary, featured = false) {
+    const extLinks = (item.external_links ?? []).filter((l) => isSafeHttpUrl(l.url)).slice(0, 3);
+    return (
+      <li key={item.id} className={featured ? styles.featuredCard : styles.card}>
+        {item.cover_image_url && isSafeHttpUrl(item.cover_image_url) && (
+          <Link
+            href={`${basePath}/${item.slug}`}
+            className={featured ? styles.featuredCoverLink : styles.coverLink}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={item.cover_image_url}
+              alt={item.title}
+              className={styles.cardCover}
+              loading={featured ? "eager" : "lazy"}
+            />
+          </Link>
+        )}
+
+        <div className={styles.cardBody}>
+          <div className={`mono ${styles.cardMetaTop}`}>
+            <div className={styles.metaLeft}>
+              {isResearch ? (
+                <span className={styles.kindBadge}>
+                  {item.paper?.paper_type === "preprint" ? "Preprint" : "Paper"}
+                </span>
+              ) : (
+                <span className={styles.readingBadge}>{item.reading_time_minutes} min read</span>
+              )}
+              {featured && <span className={styles.featuredLabel}>Latest</span>}
+            </div>
+            {item.published_at && <span>{formatDate(item.published_at)}</span>}
+          </div>
+
+          <Link href={`${basePath}/${item.slug}`}>
+            <h2 className={featured ? styles.featuredTitle : styles.cardTitle}>{item.title}</h2>
+          </Link>
+
+          <p className={styles.cardSummary}>{item.summary}</p>
+
+          {isResearch && item.paper && (
+            <div className={styles.paperMini}>
+              <span>{item.paper.authors.join(", ")}</span>
+              {item.paper.venue && (
+                <span className={styles.venueChip}>{item.paper.venue}</span>
+              )}
+            </div>
+          )}
+
+          {extLinks.length > 0 && (
+            <div className={styles.cardLinks}>
+              {extLinks.map((link, idx) => (
+                <a
+                  key={`${link.url}-${idx}`}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.cardLinkPill}
+                >
+                  <PlatformIcon platform={detectPlatform(link.url, link.label)} size={12} />
+                  <span>{link.label}</span>
+                </a>
+              ))}
+            </div>
+          )}
+
+          {item.tags.length > 0 && (
+            <div className={styles.cardTags}>
+              {item.tags.slice(0, 5).map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className={styles.cardTag}
+                  onClick={() => {
+                    setActiveTag(tag);
+                    void fetchFiltered({ nextTag: tag, nextPage: 1 });
+                  }}
+                >
+                  #{tag}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className={styles.cardFooter}>
+            <AuthorChip
+              uid={item.author_uid}
+              name={item.author_name}
+              avatar={item.author_avatar}
+              isSst
+              className={styles.cardAuthor}
+            />
+            <span className={`mono ${styles.cardStats}`}>
+              <span className={styles.statInline}>
+                <HeartIcon size={13} /> {item.stats.upvote_count}
+              </span>
+              <span className={styles.statInline}>
+                <CommentIcon size={13} /> {item.stats.comment_count}
+              </span>
+            </span>
+          </div>
+        </div>
+      </li>
+    );
+  }
+
   return (
     <section className={styles.catalogWrap}>
       <div className="page">
         <div className={styles.controlsBar}>
-          <form
-            className={styles.searchForm}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void fetchFiltered({ nextPage: 1 });
-            }}
-          >
+          <div className={styles.searchBox}>
+            <SearchIcon size={16} className={styles.searchIcon} />
             <input
               type="search"
               className={styles.searchInput}
@@ -112,17 +254,37 @@ export default function PublicationsCatalog({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            <button type="submit" className={styles.searchBtn}>
-              Search
-            </button>
-          </form>
+            {search && (
+              <button
+                type="button"
+                className={styles.clearSearchBtn}
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+              >
+                <CloseIcon size={14} />
+              </button>
+            )}
+          </div>
 
-          <Link
-            href={isResearch ? "/write?kind=research_paper" : "/write?kind=article"}
-            className={styles.writeCta}
-          >
-            {isResearch ? "+ Submit Research" : "+ Write an Article"}
-          </Link>
+          <div className={styles.controlsRight}>
+            <select
+              className={styles.sortSelect}
+              aria-label="Sort publications"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortMode)}
+            >
+              <option value="latest">Latest</option>
+              <option value="likes">Most Liked</option>
+              <option value="views">Most Viewed</option>
+            </select>
+
+            <Link
+              href={isResearch ? "/write?kind=research_paper" : "/write?kind=article"}
+              className={styles.writeCta}
+            >
+              {isResearch ? "+ Submit Research" : "+ Write an Article"}
+            </Link>
+          </div>
         </div>
 
         {isResearch && (
@@ -139,7 +301,7 @@ export default function PublicationsCatalog({
                   void fetchFiltered({ nextPaperType: cat, nextPage: 1 });
                 }}
               >
-                {cat === "all" ? "All Research" : cat === "paper" ? "Papers" : "Preprints"}
+                {cat === "all" ? "All Research" : cat === "paper" ? "Published Papers" : "Preprints"}
               </button>
             ))}
           </div>
@@ -171,12 +333,30 @@ export default function PublicationsCatalog({
                 #{tag}
               </button>
             ))}
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className={styles.clearFiltersBtn}
+                onClick={() => {
+                  setSearch("");
+                  setActiveTag(null);
+                  setPaperType("all");
+                  void fetchFiltered({ nextSearch: "", nextTag: null, nextPaperType: "all", nextPage: 1 });
+                }}
+              >
+                Clear filters
+              </button>
+            )}
           </div>
         )}
 
         {loading ? (
-          <p className={styles.empty}>Loading…</p>
-        ) : items.length === 0 ? (
+          <div className={styles.skeletonGrid} aria-busy="true">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className={styles.skeletonCard} />
+            ))}
+          </div>
+        ) : sortedItems.length === 0 ? (
           <div className={styles.emptyBox}>
             <p className={styles.empty}>
               {isResearch
@@ -193,83 +373,15 @@ export default function PublicationsCatalog({
         ) : (
           <>
             <p className={`mono ${styles.resultCount}`}>
-              Showing {items.length} of {total} {isResearch ? "research posts" : "articles"}
+              Showing {sortedItems.length} of {total} {isResearch ? "research posts" : "articles"}
             </p>
+
+            {featuredItem && (
+              <ul className={styles.featuredWrap}>{renderCard(featuredItem, true)}</ul>
+            )}
+
             <ul className={styles.grid}>
-              {items.map((item) => (
-                <li key={item.id} className={styles.card}>
-                  {item.cover_image_url && isSafeHttpUrl(item.cover_image_url) && (
-                    <Link href={`${basePath}/${item.slug}`} className={styles.coverLink}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={item.cover_image_url}
-                        alt={item.title}
-                        className={styles.cardCover}
-                        loading="lazy"
-                      />
-                    </Link>
-                  )}
-
-                  <div className={styles.cardBody}>
-                    <div className={`mono ${styles.cardMetaTop}`}>
-                      {isResearch ? (
-                        <span className={styles.kindBadge}>
-                          {item.paper?.paper_type === "preprint" ? "Preprint" : "Paper"}
-                        </span>
-                      ) : (
-                        <span>{item.reading_time_minutes} min read</span>
-                      )}
-                      {item.published_at && <span>{formatDate(item.published_at)}</span>}
-                    </div>
-
-                    <Link href={`${basePath}/${item.slug}`}>
-                      <h2 className={styles.cardTitle}>{item.title}</h2>
-                    </Link>
-
-                    <p className={styles.cardSummary}>{item.summary}</p>
-
-                    {isResearch && item.paper && (
-                      <div className={styles.paperMini}>
-                        <span>{item.paper.authors.join(", ")}</span>
-                        {item.paper.venue && (
-                          <span className={styles.venueChip}>{item.paper.venue}</span>
-                        )}
-                      </div>
-                    )}
-
-                    {item.tags.length > 0 && (
-                      <div className={styles.cardTags}>
-                        {item.tags.slice(0, 5).map((tag) => (
-                          <button
-                            key={tag}
-                            type="button"
-                            className={styles.cardTag}
-                            onClick={() => {
-                              setActiveTag(tag);
-                              void fetchFiltered({ nextTag: tag, nextPage: 1 });
-                            }}
-                          >
-                            #{tag}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className={styles.cardFooter}>
-                      <AuthorChip
-                        uid={item.author_uid}
-                        name={item.author_name}
-                        avatar={item.author_avatar}
-                        isSst
-                        className={styles.cardAuthor}
-                      />
-                      <span className={`mono ${styles.cardStats}`}>
-                        ★ {item.stats.upvote_count} · 💬 {item.stats.comment_count}
-                      </span>
-                    </div>
-                  </div>
-                </li>
-              ))}
+              {gridItems.map((item) => renderCard(item, false))}
             </ul>
 
             {(page > 1 || hasMore) && (

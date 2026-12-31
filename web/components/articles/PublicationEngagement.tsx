@@ -10,6 +10,7 @@ import {
   type PublicationComment,
 } from "@/lib/publications";
 import AuthorChip from "./AuthorChip";
+import { CommentIcon, EyeIcon, HeartIcon } from "./PlatformIcons";
 import styles from "./PublicationEngagement.module.css";
 
 function formatRelative(iso?: string | null): string {
@@ -355,15 +356,19 @@ export default function PublicationEngagement({
           disabled={upvoting}
           onClick={() => void handleToggleLike()}
         >
-          <span aria-hidden="true">{isUpvoted ? "★" : "☆"}</span>
+          <HeartIcon filled={isUpvoted} size={16} />
           <span>{isUpvoted ? "Liked" : "Like"}</span>
           <span className={styles.count}>{upvotes}</span>
         </button>
 
         <div className={styles.metaStats}>
-          <span>{totalComments} {totalComments === 1 ? "comment" : "comments"}</span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+            <CommentIcon size={14} /> {totalComments} {totalComments === 1 ? "comment" : "comments"}
+          </span>
           <span>·</span>
-          <span>{views} {views === 1 ? "view" : "views"}</span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+            <EyeIcon size={14} /> {views} {views === 1 ? "view" : "views"}
+          </span>
         </div>
       </div>
 
