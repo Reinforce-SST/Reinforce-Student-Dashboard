@@ -262,14 +262,21 @@ async function handleApi(route: Route, world: World) {
     return ok({ ...fixture.ideaDetail, ...(ideaIndex >= 0 ? world.ideas[ideaIndex] : {}) });
   }
 
+  /* -------------------------------------------------------------- quizzes */
+  if (path === "/quizzes" && method === "GET") return ok([]);
+  if (path === "/quizzes/admin" && method === "GET") return ok([]);
+
   /* ---------------------------------------------------------------- blogs */
   // Articles without a kind predate kinds and read as "article", as on the server.
   const kindOf = (item: Record<string, unknown>) => item.kind ?? "article";
+  const statusOf = (item: Record<string, unknown>) => item.status ?? "published";
   if (path === "/blogs" && method === "GET") {
     const term = (search.get("search") ?? "").toLowerCase();
     const wanted = search.get("kind");
+    const wantedStatus = search.get("status");
     const matching = world.articles
       .filter(item => !wanted || kindOf(item) === wanted)
+      .filter(item => !wantedStatus || statusOf(item) === wantedStatus)
       .filter(item => !term || String(item.title).toLowerCase().includes(term));
     return ok(page1(matching));
   }
@@ -278,7 +285,31 @@ async function handleApi(route: Route, world: World) {
     world.articles = [...world.articles, created];
     return ok(created);
   }
+  if (/^\/blogs\/[^/]+\/review$/.test(path) && method === "POST") {
+    const key = decodeURIComponent(path.split("/")[2] ?? "");
+    const action = (body as { action?: string; reason?: string } | undefined)?.action;
+    const reason = (body as { action?: string; reason?: string } | undefined)?.reason ?? null;
+    const idx = world.articles.findIndex(item => item.id === key || item.slug === key);
+    if (idx < 0) return fail(404, "Blog not found");
+    const nextStatus = action === "reject" ? "rejected" : action === "archive" ? "archived" : "published";
+    world.articles[idx] = {
+      ...world.articles[idx],
+      status: nextStatus,
+      rejection_reason: action === "reject" ? reason : null,
+    };
+    return ok({ ...fixture.articleDetail, ...world.articles[idx] });
+  }
+  if (/^\/blogs\/[^/]+\/view$/.test(path) && method === "POST") return ok({ ok: true });
+  if (/^\/blogs\/[^/]+\/comments$/.test(path) && method === "GET") {
+    const key = decodeURIComponent(path.split("/")[2] ?? "");
+    return ok({ blog_id: key, total_comments: 0, comments: [] });
+  }
   if (/^\/blogs\/[^/]+\/upvote$/.test(path)) return ok({ upvoted: true, upvote_count: 13 });
+  if (/^\/blogs\/[^/]+$/.test(path) && method === "DELETE") {
+    const key = decodeURIComponent(path.split("/")[2] ?? "");
+    world.articles = world.articles.filter(item => item.id !== key && item.slug !== key);
+    return ok({ message: "Blog deleted successfully", id: key });
+  }
   if (/^\/blogs\/[^/]+$/.test(path)) {
     const key = decodeURIComponent(path.split("/")[2] ?? "");
     const match = world.articles.find(item => item.slug === key || item.id === key);

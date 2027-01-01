@@ -1,9 +1,9 @@
 import { test, expect, data } from "./fixtures/app";
 
 /**
- * A research paper is an article with kind "research_paper" and paper details.
- * The Article Hub lists both, a tab narrows to one, and a paper's page shows
- * its authors, venue and a link to the paper.
+ * Research papers share the `blogs` collection with kind="research_paper" and
+ * paper details. Pending research submissions appear in the Admin Publications
+ * moderation queue for approval.
  */
 const paper = {
   ...data.article,
@@ -12,41 +12,31 @@ const paper = {
   title: "Scaling laws revisited",
   summary: "Our reading-group write-up of a scaling-laws paper.",
   kind: "research_paper",
-  paper: { authors: ["Ada Rao", "Vik Iyer"], venue: "NeurIPS 2025 Workshop", paper_url: "https://arxiv.org/abs/2509.01234" },
+  status: "published",
+  paper: {
+    paper_type: "paper",
+    authors: ["Ada Rao", "Vik Iyer"],
+    venue: "NeurIPS 2025 Workshop",
+    paper_url: "https://arxiv.org/abs/2509.01234",
+  },
+};
+
+const pendingPaper = {
+  ...paper,
+  id: "paper-pending-1",
+  slug: "sparse-attention-preprint",
+  title: "Sparse attention preprint",
+  status: "pending_review",
+  paper: {
+    paper_type: "preprint",
+    authors: ["Ada Rao", "Vik Iyer"],
+    venue: "arXiv 2026",
+    paper_url: "https://arxiv.org/abs/2601.00001",
+  },
 };
 
 test.beforeEach(async ({ app }) => {
-  app.world.articles = [{ ...data.article }, { ...paper }];
-});
-
-test("the hub lists articles and papers together", async ({ page, app }) => {
-  await app.enter("/dashboard/articles");
-  await expect(page.getByRole("heading", { name: data.article.title })).toBeVisible();
-  await expect(page.getByRole("heading", { name: paper.title })).toBeVisible();
-  await expect(page.getByText("Ada Rao, Vik Iyer · NeurIPS 2025 Workshop")).toBeVisible();
-});
-
-test("the research papers tab shows only papers", async ({ page, app }) => {
-  await app.enter("/dashboard/articles");
-  await page.getByRole("tab", { name: "Research papers" }).click();
-  await expect(page.getByRole("tab", { name: "Research papers" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("heading", { name: paper.title })).toBeVisible();
-  await expect(page.getByRole("heading", { name: data.article.title })).toHaveCount(0);
-  expect(app.world.calls.some(call => call.path === "/blogs" && call.method === "GET")).toBe(true);
-});
-
-test("the articles tab hides papers, and counts older articles as articles", async ({ page, app }) => {
-  await app.enter("/dashboard/articles");
-  await page.getByRole("tab", { name: "Articles", exact: true }).click();
-  await expect(page.getByRole("heading", { name: data.article.title })).toBeVisible();
-  await expect(page.getByRole("heading", { name: paper.title })).toHaveCount(0);
-});
-
-test("an empty papers tab says so", async ({ page, app }) => {
-  app.world.articles = [{ ...data.article }];
-  await app.enter("/dashboard/articles");
-  await page.getByRole("tab", { name: "Research papers" }).click();
-  await expect(page.getByText("No research papers found.")).toBeVisible();
+  app.world.articles = [{ ...data.article, status: "published" }, { ...paper }, { ...pendingPaper }];
 });
 
 test("a paper's page shows its authors, venue and a safe link", async ({ page, app }) => {
@@ -74,18 +64,17 @@ test("a member can upvote an article", async ({ page, app }) => {
   await expect(vote).toHaveText(/13/);
 });
 
-test("an admin can publish a research paper", async ({ page, app }) => {
+test("an admin can approve a pending research submission from the moderation panel", async ({ page, app }) => {
   app.world.profile = { ...data.adminProfile };
   await app.enter("/dashboard/admin?tab=articles");
-  await page.getByLabel("Kind").selectOption("research_paper");
-  await page.getByLabel("Authors (comma-separated)").fill("Ada Rao, Vik Iyer");
-  await page.getByLabel("Link to the paper").fill("https://arxiv.org/abs/2509.01234");
-  await page.getByLabel("Title").fill("Scaling laws revisited");
-  await page.getByLabel("Summary").fill("Our reading-group write-up.");
-  await page.getByLabel("Article content (Markdown)").fill("What we found.");
-  await page.getByRole("button", { name: /Publish article/ }).click();
+  await expect(page.getByRole("heading", { name: "Articles & Research Moderation" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: pendingPaper.title })).toBeVisible();
+  await page.getByRole("button", { name: "Approve & Publish" }).click();
 
-  await expect.poll(() => app.world.calls.find(call => call.method === "POST" && call.path === "/blogs")).toBeTruthy();
-  const body = app.world.calls.find(call => call.method === "POST" && call.path === "/blogs")?.body as Record<string, unknown>;
-  expect(body).toMatchObject({ kind: "research_paper", paper: { authors: ["Ada Rao", "Vik Iyer"], paper_url: "https://arxiv.org/abs/2509.01234" } });
+  await expect
+    .poll(() => app.world.calls.find(call => call.method === "POST" && call.path === `/blogs/${pendingPaper.id}/review`))
+    .toBeTruthy();
+  const reviewCall = app.world.calls.find(call => call.method === "POST" && call.path === `/blogs/${pendingPaper.id}/review`);
+  expect(reviewCall?.body).toMatchObject({ action: "approve" });
+  expect(app.problems, app.problems.join("\n")).toEqual([]);
 });

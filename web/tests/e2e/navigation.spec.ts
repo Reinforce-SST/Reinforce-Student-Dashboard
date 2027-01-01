@@ -12,6 +12,7 @@ const titled: [path: string, title: string][] = [
   ["/dashboard/spg", "SPG Management"],
   ["/dashboard/tickets", "Ticket System"],
   ["/dashboard/events", "Events Planner"],
+  ["/dashboard/quizzes", "Weekly Quizzes"],
   ["/dashboard/articles", "Publications"],
   ["/dashboard/ideas", "Idea Jar"],
   ["/dashboard/resources", "Learning Resources"],
