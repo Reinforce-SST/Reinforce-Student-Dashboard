@@ -32,7 +32,10 @@ function clearSessionUserCaches() {
     appCache.clear();
     if (typeof window !== "undefined") {
       for (const key of Object.keys(window.sessionStorage)) {
-        if (key.startsWith("reinforce:member:me:v1:")) {
+        if (
+          key.startsWith("reinforce:member:me:v1:") ||
+          key.startsWith("quiz_progress:")
+        ) {
           window.sessionStorage.removeItem(key);
         }
       }

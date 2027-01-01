@@ -9,9 +9,13 @@ import styles from "../Quizzes.module.css";
 
 const LETTERS = ["A", "B", "C", "D", "E", "F"];
 
-function readLocalProgress(quizId: string): Record<string, number> {
+function progressStorageKey(uid: string, quizId: string): string {
+  return `quiz_progress:${uid}:${quizId}`;
+}
+
+function readLocalProgress(uid: string, quizId: string): Record<string, number> {
   try {
-    const raw = window.sessionStorage.getItem(`quiz_progress:${quizId}`);
+    const raw = window.sessionStorage.getItem(progressStorageKey(uid, quizId));
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === "object" ? (parsed as Record<string, number>) : {};
@@ -20,17 +24,17 @@ function readLocalProgress(quizId: string): Record<string, number> {
   }
 }
 
-function writeLocalProgress(quizId: string, answers: Record<string, number>) {
+function writeLocalProgress(uid: string, quizId: string, answers: Record<string, number>) {
   try {
-    window.sessionStorage.setItem(`quiz_progress:${quizId}`, JSON.stringify(answers));
+    window.sessionStorage.setItem(progressStorageKey(uid, quizId), JSON.stringify(answers));
   } catch {
     // Ignore storage quota / private-mode errors
   }
 }
 
-function clearLocalProgress(quizId: string) {
+function clearLocalProgress(uid: string, quizId: string) {
   try {
-    window.sessionStorage.removeItem(`quiz_progress:${quizId}`);
+    window.sessionStorage.removeItem(progressStorageKey(uid, quizId));
   } catch {
     // Ignore
   }
@@ -78,7 +82,9 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
     (questionId: string, optionIdx: number) => {
       setAnswers((prev) => {
         const next = { ...prev, [questionId]: optionIdx };
-        writeLocalProgress(quizId, next);
+        if (user?.uid) {
+          writeLocalProgress(user.uid, quizId, next);
+        }
         if (saveTimerRef.current) {
           window.clearTimeout(saveTimerRef.current);
         }
@@ -89,7 +95,7 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
         return next;
       });
     },
-    [quizId, persistProgress]
+    [user?.uid, quizId, persistProgress]
   );
 
   useEffect(() => {
@@ -111,7 +117,7 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
       const qs = detail.questions || [];
       setQuestions(qs);
       if (detail.my_attempt?.status === "in_progress") {
-        const local = readLocalProgress(quizId);
+        const local = readLocalProgress(user.uid, quizId);
         const merged = { ...local, ...(detail.saved_answers || {}) };
         setAnswers(merged);
         // Jump to first unanswered question on resume
@@ -122,7 +128,7 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
           void persistProgress(merged);
         }
       } else {
-        clearLocalProgress(quizId);
+        clearLocalProgress(user.uid, quizId);
         setAnswers(detail.saved_answers || {});
       }
     } catch (err) {
@@ -149,7 +155,7 @@ export default function QuizRunnerClient({ quizId }: { quizId: string }) {
       }
       const token = await user.getIdToken();
       const res = await api.submitQuiz(token, quizId, answers);
-      clearLocalProgress(quizId);
+      clearLocalProgress(user.uid, quizId);
       setQuiz((prev) =>
         prev
           ? {
