@@ -195,12 +195,12 @@ export async function fetchPublicPublications(params: {
 
 export async function fetchPublicPublication(
   idOrSlug: string,
-  revalidate = 60,
 ): Promise<PublicationDetail | null> {
   try {
+    // Always fetch fresh so admin archive/reject/delete moderation takes effect immediately.
     const res = await fetch(
       `${API_BASE}/blogs/${encodeURIComponent(idOrSlug)}?track_view=false`,
-      { next: { revalidate } },
+      { cache: "no-store" },
     );
     if (!res.ok) return null;
     return (await res.json()) as PublicationDetail;

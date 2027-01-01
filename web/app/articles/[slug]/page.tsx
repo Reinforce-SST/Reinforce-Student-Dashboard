@@ -5,7 +5,7 @@ import SiteNav from "@/components/SiteNav";
 import PublicationDetailView from "@/components/articles/PublicationDetailView";
 import { fetchPublicPublication } from "@/lib/publications";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
@@ -13,7 +13,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const post = await fetchPublicPublication(slug, revalidate);
+  const post = await fetchPublicPublication(slug);
   if (!post) {
     return { title: "Article not found", robots: { index: false, follow: false } };
   }
@@ -48,7 +48,7 @@ export default async function ArticleDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const post = await fetchPublicPublication(slug, revalidate);
+  const post = await fetchPublicPublication(slug);
   if (!post) notFound();
   if (post.kind === "research_paper") {
     permanentRedirect(`/research/${post.slug}`);
