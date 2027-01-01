@@ -203,16 +203,19 @@ class TestWeeklyQuizzes(unittest.TestCase):
         quiz_service.start_attempt(
             self.db, quiz_id=quiz.id, user_id="student-1", now=self.now, runner=_run_tx
         )
-        with self.assertRaises(quiz_service.QuizError) as ctx:
-            quiz_service.submit_attempt(
-                self.db,
-                quiz_id=quiz.id,
-                user_id="student-1",
-                answers={"q_1": 1},
-                now=self.now + timedelta(minutes=11),
-                runner=_run_tx,
-            )
-        self.assertEqual(ctx.exception.status_code, 400)
+        # Submitting after expiry ignores late client answers and finalizes from
+        # server-saved progress (empty here -> score 0) instead of stranding the attempt.
+        result = quiz_service.submit_attempt(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            answers={"q_1": 1},
+            now=self.now + timedelta(minutes=11),
+            runner=_run_tx,
+        )
+        self.assertEqual(result.attempt.status, "submitted")
+        self.assertEqual(result.attempt.score, 0)
+        self.assertEqual(result.attempt.points_awarded, 0)
 
     def test_cannot_edit_questions_after_attempts_exist(self):
         quiz = self._create_live_quiz()
@@ -374,12 +377,13 @@ class TestWeeklyQuizzes(unittest.TestCase):
             user_id="student-1",
             answers={"q_1": 1, "q_2": 2, "invalid_q": 0},
             now=self.now + timedelta(minutes=1),
+            runner=_run_tx,
         )
         self.assertEqual(saved.saved_answers, {"q_1": 1, "q_2": 2})
 
         # Exiting and coming back returns saved answers on GET and on resume start
         detail = quiz_service.get_quiz_for_user(
-            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now + timedelta(minutes=2)
+            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now + timedelta(minutes=2), runner=_run_tx
         )
         self.assertEqual(detail.saved_answers, {"q_1": 1, "q_2": 2})
 
@@ -408,8 +412,126 @@ class TestWeeklyQuizzes(unittest.TestCase):
                 user_id="student-1",
                 answers={"q_1": 0},
                 now=self.now + timedelta(minutes=5),
+                runner=_run_tx,
             )
         self.assertEqual(ctx.exception.status_code, 409)
+        # Submitted answers remain untouched
+        stored = self.db.collection("quiz_attempts").document(f"{quiz.id}_student-1").get().to_dict()
+        self.assertEqual(stored["answers"], {"q_1": 1, "q_2": 2})
+
+    def test_merit_award_failure_is_recoverable_on_retry(self):
+        from unittest.mock import patch
+
+        quiz = self._create_live_quiz()
+        quiz_service.start_attempt(
+            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now, runner=_run_tx
+        )
+
+        # Simulate transient award_user failure after attempt commits as submitted
+        with patch.object(quiz_service, "award_user", side_effect=RuntimeError("transient failure")):
+            with self.assertRaises(RuntimeError):
+                quiz_service.submit_attempt(
+                    self.db,
+                    quiz_id=quiz.id,
+                    user_id="student-1",
+                    answers={"q_1": 1, "q_2": 2, "q_3": 0},
+                    now=self.now + timedelta(minutes=1),
+                    runner=_run_tx,
+                )
+
+        stored = self.db.collection("quiz_attempts").document(f"{quiz.id}_student-1").get().to_dict()
+        self.assertEqual(stored["status"], "submitted")
+        self.assertIsNone(stored["contribution_id"])
+
+        # Retrying submit recovers and awards merit points instead of returning 409
+        recovered = quiz_service.submit_attempt(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            answers={"q_1": 1, "q_2": 2, "q_3": 0},
+            now=self.now + timedelta(minutes=2),
+            runner=_run_tx,
+        )
+        self.assertIsNotNone(recovered.attempt.contribution_id)
+        self.assertGreater(recovered.attempt.points_awarded, 0)
+        self.assertEqual(recovered.attempt.points_awarded, recovered.attempt.score * quiz.points_per_question)
+
+        # Once contribution_id is recorded, a subsequent submit returns 409
+        with self.assertRaises(quiz_service.QuizError) as ctx:
+            quiz_service.submit_attempt(
+                self.db,
+                quiz_id=quiz.id,
+                user_id="student-1",
+                answers={"q_1": 1, "q_2": 2, "q_3": 0},
+                now=self.now + timedelta(minutes=3),
+                runner=_run_tx,
+            )
+        self.assertEqual(ctx.exception.status_code, 409)
+
+    def test_expired_timed_attempt_finalizes_from_saved_progress(self):
+        quiz = self._create_live_quiz(time_limit_minutes=5)
+        quiz_service.start_attempt(
+            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now, runner=_run_tx
+        )
+        quiz_service.save_progress(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            answers={"q_1": 1},  # 1 correct answer = 2 pts
+            now=self.now + timedelta(minutes=2),
+            runner=_run_tx,
+        )
+
+        # Advance past time_limit (5m) + grace (30s)
+        after_expiry = self.now + timedelta(minutes=6)
+        detail = quiz_service.get_quiz_for_user(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            now=after_expiry,
+            runner=_run_tx,
+        )
+        self.assertEqual(detail.my_attempt.status, "submitted")
+        self.assertEqual(detail.my_attempt.score, 1)
+        self.assertEqual(detail.my_attempt.points_awarded, quiz.points_per_question)
+        self.assertIsNotNone(detail.my_attempt.contribution_id)
+
+    def test_after_close_reveal_waits_for_submission_grace_window(self):
+        quiz = self._create_live_quiz(reveal_answers="after_close")
+        quiz_service.start_attempt(
+            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now, runner=_run_tx
+        )
+        quiz_service.submit_attempt(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            answers={"q_1": 1},
+            now=self.now + timedelta(minutes=1),
+            runner=_run_tx,
+        )
+
+        ends_at = quiz_service._parse_iso(quiz.ends_at)
+        # 10s after ends_at is still within the 30s grace window -> NOT revealed yet
+        during_grace = quiz_service.get_quiz_for_user(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            now=ends_at + timedelta(seconds=10),
+            runner=_run_tx,
+        )
+        self.assertFalse(during_grace.answers_revealed)
+        self.assertIsNone(during_grace.review)
+
+        # 31s after ends_at is strictly after grace window -> revealed
+        after_grace = quiz_service.get_quiz_for_user(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            now=ends_at + timedelta(seconds=31),
+            runner=_run_tx,
+        )
+        self.assertTrue(after_grace.answers_revealed)
+        self.assertIsNotNone(after_grace.review)
 
 
 if __name__ == "__main__":

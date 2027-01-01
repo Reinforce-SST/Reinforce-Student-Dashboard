@@ -369,7 +369,8 @@ def _answers_revealed(
     policy = quiz.get("reveal_answers", QuizRevealPolicy.ON_SUBMIT.value)
     if policy == QuizRevealPolicy.ON_SUBMIT.value:
         return True
-    return now > _parse_iso(quiz["ends_at"])
+    # Align answer-key reveal strictly after the submission grace window closes
+    return now > _parse_iso(quiz["ends_at"]) + timedelta(seconds=TIMER_GRACE_SECONDS)
 
 
 def _ordered_questions(
@@ -731,6 +732,7 @@ def get_quiz_for_user(
     user_id: str,
     is_admin: bool = False,
     now: Optional[datetime] = None,
+    runner: Optional[Callable[[Any, Callable[[Any], Any]], Any]] = None,
 ) -> QuizDetailResponse:
     current = now or utcnow()
     quiz_doc = _load_quiz(db, quiz_id)
@@ -740,10 +742,27 @@ def get_quiz_for_user(
         raise QuizError(404, "Quiz not found")
 
     attempt_id = f"{quiz_id}_{user_id}"
-    attempt_snap = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt_id).get()
+    attempt_ref = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt_id)
+    attempt_snap = attempt_ref.get()
     attempt = attempt_snap.to_dict() if getattr(attempt_snap, "exists", False) else None
     if attempt is not None:
         attempt.setdefault("id", attempt_id)
+        attempt = _finalize_expired_attempt_if_needed(
+            db,
+            quiz_doc=quiz_doc,
+            attempt_ref=attempt_ref,
+            attempt=attempt,
+            current=current,
+            runner=runner,
+        )
+        attempt = _ensure_quiz_merit_awarded(
+            db,
+            quiz_doc=quiz_doc,
+            attempt_ref=attempt_ref,
+            attempt=attempt,
+            current=current,
+            runner=runner,
+        )
 
     summary = _to_quiz_summary(quiz_doc, attempt=attempt, now=current)
     revealed = _answers_revealed(quiz_doc, attempt, current)
@@ -850,6 +869,141 @@ def start_attempt(
     )
 
 
+def _grade_answers(
+    quiz_doc: Dict[str, Any], raw_answers: Dict[str, Any]
+) -> Tuple[Dict[str, int], int, int]:
+    questions = list(quiz_doc.get("questions") or [])
+    by_id = {q["id"]: q for q in questions}
+    sanitized: Dict[str, int] = {}
+    for qid, choice in (raw_answers or {}).items():
+        if qid not in by_id:
+            continue
+        if isinstance(choice, int) and 0 <= choice < len(by_id[qid]["options"]):
+            sanitized[qid] = choice
+    score = sum(
+        1
+        for qid, q in by_id.items()
+        if sanitized.get(qid) == q["correct_option_index"]
+    )
+    ppq = int(quiz_doc.get("points_per_question", 1))
+    return sanitized, score, score * ppq
+
+
+def _is_attempt_expired(
+    quiz_doc: Dict[str, Any], attempt: Dict[str, Any], current: datetime
+) -> bool:
+    ends_at = _parse_iso(quiz_doc["ends_at"])
+    if current > ends_at + timedelta(seconds=TIMER_GRACE_SECONDS):
+        return True
+    expires_at = attempt.get("expires_at")
+    if expires_at and current > _parse_iso(expires_at) + timedelta(
+        seconds=TIMER_GRACE_SECONDS
+    ):
+        return True
+    return False
+
+
+def _ensure_quiz_merit_awarded(
+    db: Any,
+    *,
+    quiz_doc: Dict[str, Any],
+    attempt_ref: Any,
+    attempt: Dict[str, Any],
+    current: datetime,
+    runner: Optional[Callable[[Any, Callable[[Any], Any]], Any]] = None,
+) -> Dict[str, Any]:
+    """Idempotently award merit points for a submitted attempt if not yet recorded."""
+    if attempt.get("status") != QuizAttemptStatus.SUBMITTED.value:
+        return attempt
+    points_awarded = int(attempt.get("points_awarded") or 0)
+    if points_awarded <= 0 or attempt.get("contribution_id"):
+        return attempt
+
+    questions = list(quiz_doc.get("questions") or [])
+    score = int(attempt.get("score") or 0)
+    user_id = attempt["user_id"]
+    award_payload = AdminAwardUser(
+        track=ContributionTrack.MISC,
+        category=ContributionCategory.PARTICIPATION,
+        title=f"Week {quiz_doc['week_number']} Quiz — {quiz_doc['topic']}",
+        description=f"Scored {score}/{len(questions)} on Week {quiz_doc['week_number']} Quiz ({quiz_doc['topic']}).",
+        points=points_awarded,
+        event_id=quiz_doc.get("event_id"),
+        occurred_at=_parse_iso(quiz_doc["starts_at"]),
+    )
+    record, _created = award_user(
+        db,
+        user_id=user_id,
+        award=award_payload,
+        admin_id="system:weekly-quiz",
+        runner=runner,
+        now=current,
+    )
+    updated = dict(attempt)
+    updated["contribution_id"] = record.id
+    attempt_ref.set({"contribution_id": record.id}, merge=True)
+    sync_user_points(db, user_id)
+    return updated
+
+
+def _finalize_expired_attempt_if_needed(
+    db: Any,
+    *,
+    quiz_doc: Dict[str, Any],
+    attempt_ref: Any,
+    attempt: Dict[str, Any],
+    current: datetime,
+    runner: Optional[Callable[[Any, Callable[[Any], Any]], Any]] = None,
+) -> Dict[str, Any]:
+    """Finalize an expired in-progress attempt server-side using its saved answers."""
+    if attempt.get("status") != QuizAttemptStatus.IN_PROGRESS.value:
+        return attempt
+    if not _is_attempt_expired(quiz_doc, attempt, current):
+        return attempt
+
+    questions = list(quiz_doc.get("questions") or [])
+    attempt_id = attempt.get("id") or f"{quiz_doc['id']}_{attempt['user_id']}"
+
+    def work(transaction: Any) -> Dict[str, Any]:
+        snap = attempt_ref.get(transaction=transaction)
+        if not getattr(snap, "exists", False):
+            return attempt
+        existing = snap.to_dict() or {}
+        existing.setdefault("id", attempt_id)
+        if existing.get("status") == QuizAttemptStatus.SUBMITTED.value:
+            return existing
+        saved_answers, score, points_awarded = _grade_answers(
+            quiz_doc, existing.get("answers") or {}
+        )
+        submitted_doc: Dict[str, Any] = {
+            "id": attempt_id,
+            "quiz_id": quiz_doc["id"],
+            "user_id": existing["user_id"],
+            "status": QuizAttemptStatus.SUBMITTED.value,
+            "question_order": existing.get("question_order") or [q["id"] for q in questions],
+            "answers": saved_answers,
+            "score": score,
+            "max_score": len(questions),
+            "points_awarded": points_awarded,
+            "contribution_id": None,
+            "started_at": existing.get("started_at", current.isoformat()),
+            "expires_at": existing.get("expires_at"),
+            "submitted_at": existing.get("expires_at") or quiz_doc["ends_at"],
+        }
+        transaction.set(attempt_ref, submitted_doc)
+        return submitted_doc
+
+    finalized = (runner or run_in_transaction)(db, work)
+    return _ensure_quiz_merit_awarded(
+        db,
+        quiz_doc=quiz_doc,
+        attempt_ref=attempt_ref,
+        attempt=finalized,
+        current=current,
+        runner=runner,
+    )
+
+
 def save_progress(
     db: Any,
     *,
@@ -858,8 +1012,10 @@ def save_progress(
     answers: Dict[str, int],
     is_admin: bool = False,
     now: Optional[datetime] = None,
+    runner: Optional[Callable[[Any, Callable[[Any], Any]], Any]] = None,
 ) -> QuizProgressResponse:
-    """Persist in-progress answers so a student can exit and resume cleanly."""
+    """Persist in-progress answers atomically inside a transaction so an in-flight
+    autosave racing with submission can never overwrite a submitted attempt."""
     current = now or utcnow()
     quiz_doc = _load_quiz(db, quiz_id)
     if quiz_doc.get("status") != QuizStatus.SCHEDULED.value:
@@ -867,32 +1023,34 @@ def save_progress(
     if quiz_doc.get("admin_only", False) and not is_admin:
         raise QuizError(404, "Quiz not available.")
 
-    attempt_id = f"{quiz_id}_{user_id}"
-    attempt_ref = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt_id)
-    snap = attempt_ref.get()
-    if not getattr(snap, "exists", False):
-        raise QuizError(404, "No active quiz attempt found.")
-    existing = snap.to_dict() or {}
-    if existing.get("status") != QuizAttemptStatus.IN_PROGRESS.value:
-        raise QuizError(409, "This quiz attempt has already been submitted.")
-
-    ends_at = _parse_iso(quiz_doc["ends_at"])
-    if current > ends_at + timedelta(seconds=TIMER_GRACE_SECONDS):
-        raise QuizError(400, "This quiz has already ended.")
-    expires_at = existing.get("expires_at")
-    if expires_at and current > _parse_iso(expires_at) + timedelta(
-        seconds=TIMER_GRACE_SECONDS
-    ):
-        raise QuizError(400, "Your quiz timer has expired.")
-
     by_id = {q["id"]: q for q in (quiz_doc.get("questions") or [])}
     sanitized: Dict[str, int] = {}
     for qid, choice in answers.items():
         if qid in by_id and isinstance(choice, int) and 0 <= choice < len(by_id[qid]["options"]):
             sanitized[qid] = choice
 
+    attempt_id = f"{quiz_id}_{user_id}"
+    attempt_ref = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt_id)
     now_iso = current.isoformat()
-    attempt_ref.set({"answers": sanitized, "updated_at": now_iso}, merge=True)
+    ends_at = _parse_iso(quiz_doc["ends_at"])
+
+    def work(transaction: Any) -> None:
+        snap = attempt_ref.get(transaction=transaction)
+        if not getattr(snap, "exists", False):
+            raise QuizError(404, "No active quiz attempt found.")
+        existing = snap.to_dict() or {}
+        if existing.get("status") != QuizAttemptStatus.IN_PROGRESS.value:
+            raise QuizError(409, "This quiz attempt has already been submitted.")
+        if current > ends_at + timedelta(seconds=TIMER_GRACE_SECONDS):
+            raise QuizError(400, "This quiz has already ended.")
+        expires_at = existing.get("expires_at")
+        if expires_at and current > _parse_iso(expires_at) + timedelta(
+            seconds=TIMER_GRACE_SECONDS
+        ):
+            raise QuizError(400, "Your quiz timer has expired.")
+        transaction.set(attempt_ref, {"answers": sanitized, "updated_at": now_iso}, merge=True)
+
+    (runner or run_in_transaction)(db, work)
     return QuizProgressResponse(saved_answers=sanitized, updated_at=now_iso)
 
 
@@ -920,25 +1078,9 @@ def submit_attempt(
     ends_at = _parse_iso(quiz_doc["ends_at"])
     if current < starts_at:
         raise QuizError(400, "This quiz has not started yet.")
-    if current > ends_at + timedelta(seconds=TIMER_GRACE_SECONDS):
-        raise QuizError(400, "This quiz has already ended.")
 
     questions = list(quiz_doc.get("questions") or [])
-    by_id = {q["id"]: q for q in questions}
-    sanitized_answers: Dict[str, int] = {}
-    for qid, choice in answers.items():
-        if qid not in by_id:
-            continue
-        if isinstance(choice, int) and 0 <= choice < len(by_id[qid]["options"]):
-            sanitized_answers[qid] = choice
-
-    score = sum(
-        1
-        for qid, q in by_id.items()
-        if sanitized_answers.get(qid) == q["correct_option_index"]
-    )
-    ppq = int(quiz_doc.get("points_per_question", 1))
-    points_awarded = score * ppq
+    sanitized_answers, score, points_awarded = _grade_answers(quiz_doc, answers)
 
     attempt_id = f"{quiz_id}_{user_id}"
     attempt_ref = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt_id)
@@ -949,15 +1091,41 @@ def submit_attempt(
             existing = snap.to_dict() or {}
             existing.setdefault("id", attempt_id)
             if existing.get("status") == QuizAttemptStatus.SUBMITTED.value:
+                # If a prior submit committed the attempt but failed before awarding
+                # merit points, allow an idempotent retry to finish the award.
+                if int(existing.get("points_awarded") or 0) > 0 and not existing.get("contribution_id"):
+                    return existing, False
                 raise QuizError(409, "You have already submitted this quiz.")
-            expires_at = existing.get("expires_at")
-            if expires_at and current > _parse_iso(expires_at) + timedelta(
-                seconds=TIMER_GRACE_SECONDS
-            ):
-                raise QuizError(400, "Your quiz timer has expired.")
+
+            # If the quiz or personal timer already expired, finalize using the
+            # server-saved progress rather than stranding the attempt indefinitely.
+            if _is_attempt_expired(quiz_doc, existing, current):
+                saved_answers, saved_score, saved_points = _grade_answers(
+                    quiz_doc, existing.get("answers") or {}
+                )
+                expired_doc: Dict[str, Any] = {
+                    "id": attempt_id,
+                    "quiz_id": quiz_id,
+                    "user_id": user_id,
+                    "status": QuizAttemptStatus.SUBMITTED.value,
+                    "question_order": existing.get("question_order") or [q["id"] for q in questions],
+                    "answers": saved_answers,
+                    "score": saved_score,
+                    "max_score": len(questions),
+                    "points_awarded": saved_points,
+                    "contribution_id": None,
+                    "started_at": existing.get("started_at", current.isoformat()),
+                    "expires_at": existing.get("expires_at"),
+                    "submitted_at": existing.get("expires_at") or quiz_doc["ends_at"],
+                }
+                transaction.set(attempt_ref, expired_doc)
+                return expired_doc, True
+
             started_at = existing.get("started_at", current.isoformat())
             question_order = existing.get("question_order") or [q["id"] for q in questions]
         else:
+            if current > ends_at + timedelta(seconds=TIMER_GRACE_SECONDS):
+                raise QuizError(400, "This quiz has already ended.")
             if quiz_doc.get("time_limit_minutes"):
                 raise QuizError(400, "Start the quiz before submitting.")
             started_at = current.isoformat()
@@ -983,28 +1151,14 @@ def submit_attempt(
 
     attempt, _ = (runner or run_in_transaction)(db, work)
 
-    # Award merit points through the canonical contributions ledger (always misc/General)
-    if points_awarded > 0:
-        award_payload = AdminAwardUser(
-            track=ContributionTrack.MISC,
-            category=ContributionCategory.PARTICIPATION,
-            title=f"Week {quiz_doc['week_number']} Quiz — {quiz_doc['topic']}",
-            description=f"Scored {score}/{len(questions)} on Week {quiz_doc['week_number']} Quiz ({quiz_doc['topic']}).",
-            points=points_awarded,
-            event_id=quiz_doc.get("event_id"),
-            occurred_at=_parse_iso(quiz_doc["starts_at"]),
-        )
-        record, _created = award_user(
-            db,
-            user_id=user_id,
-            award=award_payload,
-            admin_id="system:weekly-quiz",
-            runner=runner,
-            now=current,
-        )
-        attempt["contribution_id"] = record.id
-        attempt_ref.set({"contribution_id": record.id}, merge=True)
-        sync_user_points(db, user_id)
+    attempt = _ensure_quiz_merit_awarded(
+        db,
+        quiz_doc=quiz_doc,
+        attempt_ref=attempt_ref,
+        attempt=attempt,
+        current=current,
+        runner=runner,
+    )
 
     revealed = _answers_revealed(quiz_doc, attempt, current)
     review = _build_review(quiz_doc, attempt) if revealed else None
