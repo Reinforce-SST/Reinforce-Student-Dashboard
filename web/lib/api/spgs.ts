@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { BASE, TIMEOUT_MS, ApiError, appCache, request } from "./client";
+import { appCache, request } from "./client";
 import {
   type SPGMilestone,
   type SPGMilestoneCreate,
@@ -205,38 +205,15 @@ export const spgsApi = {
       body: JSON.stringify(submission),
     }),
 
-  submitPdfReport: async <T = SPGReportRecord>(
+  submitPdfReport: <T = SPGReportRecord>(
     token: string,
     spgId: string,
     formData: FormData
-  ) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
-    try {
-      const res = await fetch(`${BASE}/spgs/${encodeURIComponent(spgId)}/reports/pdf`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        body: formData,
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        let detail = `Upload failed with status ${res.status}`;
-        try {
-          const body = await res.json();
-          if (typeof body?.detail === "string") detail = body.detail;
-        } catch {}
-        throw new ApiError(detail, res.status);
-      }
-
-      return res.json() as Promise<T>;
-    } finally {
-      clearTimeout(timer);
-    }
-  },
+  ) =>
+    request<T>(`/spgs/${encodeURIComponent(spgId)}/reports/pdf`, token, {
+      method: "POST",
+      body: formData,
+    }),
 
 
 };

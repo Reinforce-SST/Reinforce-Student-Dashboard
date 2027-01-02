@@ -18,7 +18,10 @@ export async function loadAllSpgs(
   const params: SpgQueryFilters =
     typeof filterOrTrack === "string" ? { track: filterOrTrack } : filterOrTrack || {};
 
-  const cacheKey = `spgs:all:${JSON.stringify(params)}`;
+  const sortedEntries = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== "")
+    .sort(([a], [b]) => a.localeCompare(b));
+  const cacheKey = `spgs:all:${JSON.stringify(Object.fromEntries(sortedEntries))}`;
 
   return appCache.fetch(
     cacheKey,
@@ -44,16 +47,18 @@ export async function loadAllSpgs(
   );
 }
 
-export async function loadAllUpcomingEvents(token: string, force?: boolean): Promise<EventSummaryItem[]> {
-  const cacheKey = "events:upcoming";
-
+async function loadEventPages(
+  token: string,
+  opts: { cacheKey: string; tags: string[]; timeline?: "upcoming" | "past"; force?: boolean }
+): Promise<EventSummaryItem[]> {
   return appCache.fetch(
-    cacheKey,
+    opts.cacheKey,
     async () => {
-      const first = await api.listEvents(token, { timeline: "upcoming", limit: 100, page: 1 });
+      const baseQuery = opts.timeline ? { timeline: opts.timeline, limit: 100 } : { limit: 100 };
+      const first = await api.listEvents(token, { ...baseQuery, page: 1 });
       const events = [...first.events];
       for (let page = 2; events.length < first.total && page <= 20; page += 1) {
-        const next = await api.listEvents(token, { timeline: "upcoming", limit: 100, page });
+        const next = await api.listEvents(token, { ...baseQuery, page });
         if (!next.events || next.events.length === 0) break;
         events.push(...next.events);
       }
@@ -61,31 +66,25 @@ export async function loadAllUpcomingEvents(token: string, force?: boolean): Pro
     },
     {
       ttl: 3 * 60 * 1000,
-      tags: ["events", "dashboard"],
-      force,
+      tags: opts.tags,
+      force: opts.force,
     }
   );
 }
 
-export async function loadAllEvents(token: string, force?: boolean): Promise<EventSummaryItem[]> {
-  const cacheKey = "events:all";
+export async function loadAllUpcomingEvents(token: string, force?: boolean): Promise<EventSummaryItem[]> {
+  return loadEventPages(token, {
+    cacheKey: "events:upcoming",
+    tags: ["events", "dashboard"],
+    timeline: "upcoming",
+    force,
+  });
+}
 
-  return appCache.fetch(
-    cacheKey,
-    async () => {
-      const first = await api.listEvents(token, { limit: 100, page: 1 });
-      const events = [...first.events];
-      for (let page = 2; events.length < first.total && page <= 20; page += 1) {
-        const next = await api.listEvents(token, { limit: 100, page });
-        if (!next.events || next.events.length === 0) break;
-        events.push(...next.events);
-      }
-      return events;
-    },
-    {
-      ttl: 3 * 60 * 1000,
-      tags: ["events"],
-      force,
-    }
-  );
+export async function loadAllEvents(token: string, force?: boolean): Promise<EventSummaryItem[]> {
+  return loadEventPages(token, {
+    cacheKey: "events:all",
+    tags: ["events"],
+    force,
+  });
 }

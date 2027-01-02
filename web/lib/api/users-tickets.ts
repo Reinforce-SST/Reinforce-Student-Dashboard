@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { BASE, TIMEOUT_MS, ApiError, appCache, request } from "./client";
+import { ApiError, appCache, request, requestBlob } from "./client";
 import {
   type ApiTicketDetail,
   type ApiTicketMessage,
@@ -15,6 +15,46 @@ import {
   ticketFields,
 } from "./types";
 
+
+type AdminDirectoryFilterParams = {
+  search?: string;
+  is_member?: boolean;
+  is_admin?: boolean;
+  tier?: MemberTier;
+  is_verified?: boolean;
+  batch_year?: number;
+  track?: string;
+  min_points?: number;
+  max_points?: number;
+  skill?: string;
+  has_github?: boolean;
+  has_linkedin?: boolean;
+  has_kaggle?: boolean;
+  sort_by?: string;
+  page?: number;
+  page_size?: number;
+};
+
+function buildAdminDirectoryQuery(params: AdminDirectoryFilterParams): string {
+  const query = new URLSearchParams();
+  if (params.search) query.set("search", params.search);
+  if (params.is_member !== undefined) query.set("is_member", String(params.is_member));
+  if (params.is_admin !== undefined) query.set("is_admin", String(params.is_admin));
+  if (params.tier) query.set("tier", params.tier);
+  if (params.is_verified !== undefined) query.set("is_verified", String(params.is_verified));
+  if (params.batch_year !== undefined) query.set("batch_year", String(params.batch_year));
+  if (params.track) query.set("track", params.track);
+  if (params.min_points !== undefined) query.set("min_points", String(params.min_points));
+  if (params.max_points !== undefined) query.set("max_points", String(params.max_points));
+  if (params.skill) query.set("skill", params.skill);
+  if (params.has_github !== undefined) query.set("has_github", String(params.has_github));
+  if (params.has_linkedin !== undefined) query.set("has_linkedin", String(params.has_linkedin));
+  if (params.has_kaggle !== undefined) query.set("has_kaggle", String(params.has_kaggle));
+  if (params.sort_by) query.set("sort_by", params.sort_by);
+  if (params.page) query.set("page", String(params.page));
+  if (params.page_size) query.set("page_size", String(params.page_size));
+  return query.toString();
+}
 
 export const usersTicketsApi = {
   syncUser: (token: string) =>
@@ -96,33 +136,13 @@ export const usersTicketsApi = {
   uploadAvatar: async (token: string, file: File) => {
     const formData = new FormData();
     formData.append("file", file);
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
-    try {
-      const res = await fetch(`${BASE}/users/me/avatar`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        body: formData,
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        let detail = `Avatar upload failed with status ${res.status}`;
-        try {
-          const body = await res.json();
-          if (typeof body?.detail === "string") detail = body.detail;
-        } catch {}
-        throw new ApiError(detail, res.status);
-      }
-
-      return res.json() as Promise<{ message: string; avatar_url: string }>;
-    } finally {
-      clearTimeout(timer);
-    }
+    const res = await request<{ message: string; avatar_url: string }>(
+      "/users/me/avatar",
+      token,
+      { method: "POST", body: formData },
+    );
+    appCache.invalidateTags(["profile", "users", "dashboard"]);
+    return res;
   },
 
   unlinkDiscord: (token: string) =>
@@ -257,44 +277,10 @@ export const usersTicketsApi = {
 
   adminDirectory: async (
     token: string,
-    params: {
-      search?: string;
-      is_member?: boolean;
-      is_admin?: boolean;
-      tier?: MemberTier;
-      is_verified?: boolean;
-      batch_year?: number;
-      track?: string;
-      min_points?: number;
-      max_points?: number;
-      skill?: string;
-      has_github?: boolean;
-      has_linkedin?: boolean;
-      has_kaggle?: boolean;
-      sort_by?: string;
-      page?: number;
-      page_size?: number;
-    } = {},
+    params: AdminDirectoryFilterParams = {},
     signal?: AbortSignal
   ) => {
-    const query = new URLSearchParams();
-    if (params.search) query.set("search", params.search);
-    if (params.is_member !== undefined) query.set("is_member", String(params.is_member));
-    if (params.is_admin !== undefined) query.set("is_admin", String(params.is_admin));
-    if (params.tier) query.set("tier", params.tier);
-    if (params.is_verified !== undefined) query.set("is_verified", String(params.is_verified));
-    if (params.batch_year !== undefined) query.set("batch_year", String(params.batch_year));
-    if (params.track) query.set("track", params.track);
-    if (params.min_points !== undefined) query.set("min_points", String(params.min_points));
-    if (params.max_points !== undefined) query.set("max_points", String(params.max_points));
-    if (params.skill) query.set("skill", params.skill);
-    if (params.has_github !== undefined) query.set("has_github", String(params.has_github));
-    if (params.has_linkedin !== undefined) query.set("has_linkedin", String(params.has_linkedin));
-    if (params.has_kaggle !== undefined) query.set("has_kaggle", String(params.has_kaggle));
-    if (params.sort_by) query.set("sort_by", params.sort_by);
-    if (params.page) query.set("page", String(params.page));
-    if (params.page_size) query.set("page_size", String(params.page_size));
-    const qs = query.toString();
+    const qs = buildAdminDirectoryQuery(params);
     try {
       return await request<{
         items: StudentProfile[];
@@ -312,55 +298,12 @@ export const usersTicketsApi = {
     }
   },
 
-  adminExportDirectoryCsv: async (
+  adminExportDirectoryCsv: (
     token: string,
-    params: {
-      search?: string;
-      is_member?: boolean;
-      is_admin?: boolean;
-      tier?: MemberTier;
-      is_verified?: boolean;
-      batch_year?: number;
-      track?: string;
-      min_points?: number;
-      max_points?: number;
-      skill?: string;
-      has_github?: boolean;
-      has_linkedin?: boolean;
-      has_kaggle?: boolean;
-      sort_by?: string;
-    } = {}
+    params: Omit<AdminDirectoryFilterParams, "page" | "page_size"> = {}
   ): Promise<Blob> => {
-    const query = new URLSearchParams();
-    if (params.search) query.set("search", params.search);
-    if (params.is_member !== undefined) query.set("is_member", String(params.is_member));
-    if (params.is_admin !== undefined) query.set("is_admin", String(params.is_admin));
-    if (params.tier) query.set("tier", params.tier);
-    if (params.is_verified !== undefined) query.set("is_verified", String(params.is_verified));
-    if (params.batch_year !== undefined) query.set("batch_year", String(params.batch_year));
-    if (params.track) query.set("track", params.track);
-    if (params.min_points !== undefined) query.set("min_points", String(params.min_points));
-    if (params.max_points !== undefined) query.set("max_points", String(params.max_points));
-    if (params.skill) query.set("skill", params.skill);
-    if (params.has_github !== undefined) query.set("has_github", String(params.has_github));
-    if (params.has_linkedin !== undefined) query.set("has_linkedin", String(params.has_linkedin));
-    if (params.has_kaggle !== undefined) query.set("has_kaggle", String(params.has_kaggle));
-    if (params.sort_by) query.set("sort_by", params.sort_by);
-    const qs = query.toString();
-    const res = await fetch(`${BASE}/users/admin-directory/export${qs ? `?${qs}` : ""}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    if (!res.ok) {
-      let detail = `Failed to export members CSV (${res.status})`;
-      try {
-        const err = await res.json();
-        if (err.detail) detail = err.detail;
-      } catch {}
-      throw new ApiError(detail, res.status);
-    }
-    return res.blob();
+    const qs = buildAdminDirectoryQuery(params);
+    return requestBlob(`/users/admin-directory/export${qs ? `?${qs}` : ""}`, token);
   },
 
   /** Every filter maps to an equality filter in list_all_tickets. Unset means "any". */

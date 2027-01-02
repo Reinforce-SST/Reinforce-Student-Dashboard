@@ -119,46 +119,21 @@ export type PublicMemberProfile = {
   };
 };
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080/api/v1";
+import { BASE, request } from "./api/client";
+import { safeUrl } from "./url";
+
+export const API_BASE = BASE;
 
 export function isSafeHttpUrl(url?: string | null): url is string {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url.trim());
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
+  return Boolean(safeUrl(url));
 }
 
 async function apiFetch<T>(
   path: string,
   options: RequestInit & { token?: string | null } = {},
 ): Promise<T> {
-  const { token, headers, ...rest } = options;
-  const merged = new Headers(headers);
-  if (!(rest.body instanceof FormData) && !merged.has("Content-Type")) {
-    merged.set("Content-Type", "application/json");
-  }
-  if (token) {
-    merged.set("Authorization", `Bearer ${token}`);
-  }
-  const res = await fetch(`${API_BASE}${path}`, { ...rest, headers: merged });
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const data = (await res.json()) as { detail?: unknown };
-      if (typeof data?.detail === "string") message = data.detail;
-      else if (Array.isArray(data?.detail) && data.detail[0]?.msg) {
-        message = String(data.detail[0].msg);
-      }
-    } catch {
-      // ignore non-json error bodies
-    }
-    throw new Error(message);
-  }
-  return (await res.json()) as T;
+  const { token, ...rest } = options;
+  return request<T>(path, token, rest);
 }
 
 /* --------------------------------------------------------------- Server SSR */
