@@ -79,6 +79,17 @@ def get_bucket():
     return storage.bucket()
 
 
+def run_in_transaction(db_client, work):
+    """Run ``work(transaction)`` inside a Firestore transaction.
+
+    Shared runner used across services so transactional commits behave consistently.
+    """
+    from google.cloud import firestore as google_firestore
+
+    transaction = db_client.transaction()
+    return google_firestore.transactional(work)(transaction)
+
+
 class _LazyClient:
     """Resolve an SDK client only when code first uses it.
 

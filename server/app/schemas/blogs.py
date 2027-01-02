@@ -1,6 +1,5 @@
 """Pydantic models and schemas for Blogs, Upvotes, and Comments."""
 
-from datetime import timezone
 from enum import Enum
 import math
 import re
@@ -8,31 +7,24 @@ from typing import Annotated, List, Literal, Optional
 from urllib.parse import urlparse
 from pydantic import (
     AfterValidator,
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
-    PlainSerializer,
     StringConstraints,
     model_validator,
 )
+
+from app.schemas.common import NonBlankStr, UtcDatetime
 
 # ---------------------------------------------------------------------------
 # Common Type Constraints & Helpers
 # ---------------------------------------------------------------------------
 
-NonBlankStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 BlogContentStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150_000)]
 BlogTitleStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
 BlogSummaryStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=500)]
 CommentContentStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 SlugStr = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
-
-UtcDatetime = Annotated[
-    AwareDatetime,
-    AfterValidator(lambda value: value.astimezone(timezone.utc)),
-    PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
-]
 
 
 def calculate_reading_time(content: str, words_per_minute: int = 200) -> int:

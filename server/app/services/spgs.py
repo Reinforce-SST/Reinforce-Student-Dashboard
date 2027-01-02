@@ -54,24 +54,11 @@ class SPGError(Exception):
         self.detail = detail
 
 
+from app.services.firebase import run_in_transaction
+from app.utils import utcnow
+
 class SPGRecordInvalid(Exception):
     """A stored SPG document does not match the SPG schema."""
-
-
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def run_in_transaction(db: Any, work: Callable[[Any], Any]) -> Any:
-    """Run `work(transaction)` inside a Firestore transaction.
-
-    Injected so tests can supply their own runner; production always uses this.
-    Matches the contribution service, so both domains commit the same way.
-    """
-    from google.cloud import firestore as google_firestore
-
-    transaction = db.transaction()
-    return google_firestore.transactional(work)(transaction)
 
 
 # ---------------------------------------------------------------------------

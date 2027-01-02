@@ -31,7 +31,9 @@ from app.schemas.contributions import (
     LeaderboardEntry,
     SPGAwardResponse,
 )
+from app.services.firebase import run_in_transaction
 from app.services.spgs import SPGRecordInvalid, get_spg
+from app.utils import utcnow
 
 CONTRIBUTIONS_COLLECTION = "contributions"
 USERS_COLLECTION = "users"
@@ -61,10 +63,6 @@ class ContributionError(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
-
-
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def user_exists(db: Any, user_id: str) -> bool:
@@ -110,17 +108,6 @@ def deduplication_key(
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def run_in_transaction(db: Any, work: Callable[[Any], Any]) -> Any:
-    """Run `work(transaction)` inside a Firestore transaction.
-
-    Injected so tests can supply their own runner; production always uses this.
-    """
-    from google.cloud import firestore as google_firestore
-
-    transaction = db.transaction()
-    return google_firestore.transactional(work)(transaction)
 
 
 def _load(snapshot: Any) -> ContributionRecord:

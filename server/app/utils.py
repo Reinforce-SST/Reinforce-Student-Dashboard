@@ -1,13 +1,54 @@
 """Common utility functions for time formatting, string manipulation, and helpers."""
 
 from datetime import datetime, timezone
+import json
 import re
 from typing import Any, Optional
 
 
+def utcnow() -> datetime:
+    """Return current UTC datetime."""
+    return datetime.now(timezone.utc)
+
+
 def now_iso() -> str:
     """Return current UTC timestamp in ISO-8601 string format."""
-    return datetime.now(timezone.utc).isoformat()
+    return utcnow().isoformat()
+
+
+def parse_utc(value: Any) -> Optional[datetime]:
+    """Parse an ISO-8601 string or datetime into a timezone-aware UTC datetime."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        parsed = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
+        return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return None
+
+
+def sanitize_csv_cell(value: Any) -> str:
+    """Neutralize spreadsheet formula-injection prefixes in CSV cells."""
+    if value is None:
+        return ""
+    s = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
+def apply_field_filter(query: Any, field: str, op: str, value: Any) -> Any:
+    """Apply a Firestore FieldFilter with fallback to positional .where() for test doubles."""
+    try:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        return query.where(filter=FieldFilter(field, op, value))
+    except (ImportError, TypeError):
+        return query.where(field, op, value)
 
 
 def iso_str(value: Any) -> Optional[str]:

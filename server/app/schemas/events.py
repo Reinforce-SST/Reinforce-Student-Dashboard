@@ -16,25 +16,17 @@ except ImportError:
     ZoneInfo = None  # type: ignore
 from pydantic import (
     AfterValidator,
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
-    PlainSerializer,
     StringConstraints,
     TypeAdapter,
     field_validator,
     model_validator,
 )
 
-from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr
+from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr, UtcDatetime
 from app.schemas.contributions import ContributionCategory
-
-UtcDatetime = Annotated[
-    AwareDatetime,
-    AfterValidator(lambda value: value.astimezone(timezone.utc)),
-    PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
-]
 
 # Do Event Type Really Need to be Stored like This?
 # Freeform event type string instead of rigid enum
@@ -513,20 +505,7 @@ class UpdateMatrixCellRequest(BaseModel):
         return data
 
 
-class MatrixCellUpdateItem(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    user_id: NonBlankStr
-    column_id: NonBlankStr
-    value: Optional[Any] = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def support_camel_case(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if "columnId" in data and "column_id" not in data:
-                data["column_id"] = data["columnId"]
-        return data
+MatrixCellUpdateItem = UpdateMatrixCellRequest
 
 
 class MatrixAttendanceUpdateRequest(BaseModel):

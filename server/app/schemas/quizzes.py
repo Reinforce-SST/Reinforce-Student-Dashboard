@@ -1,26 +1,16 @@
 """Pydantic schemas for Weekly Quizzes."""
 
-from datetime import timezone
 from enum import Enum
 from typing import Annotated, Dict, List, Literal, Optional
 from pydantic import (
-    AfterValidator,
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
-    PlainSerializer,
     field_validator,
     model_validator,
 )
 
-from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr
-
-UtcDatetime = Annotated[
-    AwareDatetime,
-    AfterValidator(lambda value: value.astimezone(timezone.utc)),
-    PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
-]
+from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr, UtcDatetime
 
 
 class QuizStatus(str, Enum):

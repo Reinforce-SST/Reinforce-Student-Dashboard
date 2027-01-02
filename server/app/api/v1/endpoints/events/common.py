@@ -574,18 +574,7 @@ def _sync_user_points(db_client: Any, user_id: str) -> None:
 
 
 
-def _sanitize_csv_cell(value: Any) -> str:
-    """Escape leading formula symbols to protect against CSV formula injection."""
-    if value is None:
-        return ""
-    if isinstance(value, (dict, list)):
-        import json
-        s = json.dumps(value)
-    else:
-        s = str(value)
-    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + s
-    return s
+from app.utils import sanitize_csv_cell as _sanitize_csv_cell
 
 
 
