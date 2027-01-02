@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { api, type StudentProfile, type ProfileUpdate } from "./api";
 import { isSstEmail } from "./auth-flow";
@@ -93,6 +93,29 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     };
   }, [token, identity, nonSstReader, attempt]);
 
+  const save = useCallback(
+    async (update: ProfileUpdate) => {
+      if (!token || !identity) return;
+      const result = await api.updateProfile(token, update);
+      appCache.invalidateTags(["profile", "users", "leaderboard"]);
+      appCache.set(`member:me:${identity}`, result, { tags: ["profile"], userScope: identity });
+      writeProfileSnapshot(identity, result);
+      setState(current => current?.identity === identity ? { identity, profile: result } : current);
+    },
+    [token, identity]
+  );
+
+  const activeProfile = state && state.identity === identity ? state.profile : undefined;
+  const contextValue = useMemo<MemberState | null>(() => {
+    if (!token || !activeProfile) return null;
+    return {
+      token,
+      profile: activeProfile,
+      signOut,
+      save,
+    };
+  }, [token, activeProfile, signOut, save]);
+
   if (nonSstReader) {
     return (
       <main className={`${styles.page} ${styles.recovery}`}>
@@ -126,7 +149,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
   }
 
   if (!token || !identity || state?.identity !== identity) return <MemberLoading message="Opening your dashboard…" />;
-  if (!state.profile) return <main className={`${styles.page} ${styles.recovery}`}><section className={styles.card}>
+  if (!state.profile || !contextValue) return <main className={`${styles.page} ${styles.recovery}`}><section className={styles.card}>
     <h1 className={styles.title}>Your profile is unavailable</h1>
     <p role="alert" className={styles.muted}>{state.error}</p>
     <p className={styles.muted}>Try again, or sign out to use another college account.</p>
@@ -137,19 +160,7 @@ export function MemberProvider({ children }: { children: ReactNode }) {
     </div>
     {signOutError && <p role="alert">{signOutError}</p>}
   </section></main>;
-  const value: MemberState = {
-    token,
-    profile: state.profile,
-    signOut,
-    async save(update) {
-      const result = await api.updateProfile(token, update);
-      appCache.invalidateTags(["profile", "users", "leaderboard"]);
-      appCache.set(`member:me:${identity}`, result, { tags: ["profile"], userScope: identity });
-      writeProfileSnapshot(identity, result);
-      setState(current => current?.identity === identity ? { identity, profile: result } : current);
-    },
-  };
-  return <MemberContext.Provider value={value}>{state.error && <div role="alert"><p>{state.error}</p><button onClick={() => setAttempt(value => value + 1)}>Retry profile refresh</button></div>}{children}</MemberContext.Provider>;
+  return <MemberContext.Provider value={contextValue}>{state.error && <div role="alert"><p>{state.error}</p><button onClick={() => setAttempt(value => value + 1)}>Retry profile refresh</button></div>}{children}</MemberContext.Provider>;
 }
 
 export function useMember() {

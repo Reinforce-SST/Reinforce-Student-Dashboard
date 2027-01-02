@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMember } from "./useMember";
 
 interface AdminModeContextType {
@@ -31,27 +31,30 @@ export function AdminModeProvider({ children }: { children: ReactNode }) {
     }
   }, [isAdmin]);
 
-  const setAdminMode = (mode: boolean) => {
+  const setAdminMode = useCallback((mode: boolean) => {
     if (!isAdmin) return;
     setIsAdminMode(mode);
     if (typeof window !== "undefined") {
       localStorage.setItem("reinforce_admin_mode", String(mode));
     }
-  };
+  }, [isAdmin]);
 
-  const toggleAdminMode = () => {
+  const toggleAdminMode = useCallback(() => {
     setAdminMode(!isAdminMode);
-  };
+  }, [isAdminMode, setAdminMode]);
+
+  const value = useMemo<AdminModeContextType>(
+    () => ({
+      isAdmin,
+      isAdminMode: isAdmin && isAdminMode,
+      setAdminMode,
+      toggleAdminMode,
+    }),
+    [isAdmin, isAdminMode, setAdminMode, toggleAdminMode]
+  );
 
   return (
-    <AdminModeContext.Provider
-      value={{
-        isAdmin,
-        isAdminMode: isAdmin && isAdminMode,
-        setAdminMode,
-        toggleAdminMode,
-      }}
-    >
+    <AdminModeContext.Provider value={value}>
       {children}
     </AdminModeContext.Provider>
   );

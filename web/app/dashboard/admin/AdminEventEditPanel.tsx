@@ -216,23 +216,7 @@ export default function AdminEventEditPanel({
           auto_convert_to_spg: false,
         });
         setTimelineItems(ev.timeline || []);
-        setSubmissionConfig(
-          ev.submission_config || {
-            enable_repo_url: true,
-            require_repo_url: true,
-            enable_slides_url: true,
-            require_slides_url: true,
-            enable_demo_url: true,
-            require_demo_url: true,
-            enable_paper_link: true,
-            require_paper_link: true,
-            enable_notes: true,
-            require_notes: false,
-            allow_problem_statement_selection: true,
-            require_problem_statement: false,
-            custom_fields: [],
-          }
-        );
+        setSubmissionConfig(ev.submission_config || { ...DEFAULT_SUBMISSION_CONFIG, custom_fields: [] });
       })
       .catch((err) => {
         if (active) setErrorMessage(err instanceof Error ? err.message : "Failed to load event.");
