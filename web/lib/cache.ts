@@ -92,6 +92,20 @@ export class MemoryCache {
       if (oldestKey) this.delete(oldestKey);
     }
 
+    // Remove previous tags when overwriting an existing key so tagIndex doesn't leak
+    const existing = this.store.get(key);
+    if (existing) {
+      for (const oldTag of existing.tags) {
+        const oldSet = this.tagIndex.get(oldTag);
+        if (oldSet) {
+          oldSet.delete(key);
+          if (oldSet.size === 0) {
+            this.tagIndex.delete(oldTag);
+          }
+        }
+      }
+    }
+
     const entry: CacheEntry<T> = {
       data,
       timestamp: Date.now(),
@@ -213,6 +227,7 @@ export class MemoryCache {
    */
   clear(userScope?: string | null): void {
     if (!userScope) {
+      this.globalEpoch += 1;
       this.store.clear();
       this.inFlight.clear();
       this.tagIndex.clear();

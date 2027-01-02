@@ -37,6 +37,8 @@ export function useConfirmDialog(): {
 
   const confirm = useCallback((options: ConfirmOptions | string): Promise<boolean> => {
     return new Promise((resolve) => {
+      // Settle any active dialog before replacing it so callers never hang.
+      resolverRef.current?.(false);
       resolverRef.current = resolve;
       const opts = typeof options === "string" ? { message: options } : options;
       setConfig({
@@ -53,6 +55,7 @@ export function useConfirmDialog(): {
 
   const alert = useCallback((options: AlertOptions | string): Promise<void> => {
     return new Promise((resolve) => {
+      resolverRef.current?.(false);
       resolverRef.current = () => resolve();
       const opts = typeof options === "string" ? { message: options } : options;
       setConfig({
