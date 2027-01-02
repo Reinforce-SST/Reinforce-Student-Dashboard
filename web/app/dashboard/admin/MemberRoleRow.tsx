@@ -2,15 +2,11 @@
 
 import { useState } from "react";
 import { api, type MemberTier, type StudentProfile } from "@/lib/api";
+import { getInitials as sharedGetInitials } from "@/lib/initials";
 import MemberIcon from "@/components/dashboard/MemberIcon";
 import styles from "./MemberRoleRow.module.css";
 
-function getInitials(name?: string) {
-  if (!name) return "MB";
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
+const getInitials = (name?: string) => sharedGetInitials(name, "MB");
 
 export default function MemberRoleRow({
   member,

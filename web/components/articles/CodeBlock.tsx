@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCopyToClipboard } from "@/lib/useCopyToClipboard";
 import { CheckIcon, CopyIcon } from "./PlatformIcons";
 
 export default function CodeBlock({
@@ -12,16 +12,10 @@ export default function CodeBlock({
   rawCode: string;
   children: React.ReactNode;
 }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyToClipboard(1800);
 
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(rawCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard may be unavailable
-    }
+  function handleCopy() {
+    void copy(rawCode);
   }
 
   return (

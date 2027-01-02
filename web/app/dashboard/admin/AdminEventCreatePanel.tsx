@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useMemo } from "react";
 import { api } from "@/lib/api";
+import { readImagePreview } from "@/lib/imageUpload";
 import {
   getEventGraduationBatches,
   toISTInputString,
@@ -111,16 +112,14 @@ export default function AdminEventCreatePanel({
   const handleEventFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      onError("Banner image must be 5MB or smaller.");
-      return;
-    }
-    setEventFile(file);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setEventFilePreview(event.target?.result as string);
-    };
-    reader.readAsDataURL(file);
+    readImagePreview(file)
+      .then((preview) => {
+        setEventFile(file);
+        setEventFilePreview(preview);
+      })
+      .catch((err) => {
+        onError(err instanceof Error ? err.message : "Could not read image.");
+      });
   };
 
   // Duration in hours/minutes

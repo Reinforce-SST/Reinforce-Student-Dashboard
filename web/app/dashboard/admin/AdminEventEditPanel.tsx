@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { api, type EventSummaryItem, type EventDocument, type LearningResource, type ResourceType } from "@/lib/api";
+import { readImagePreview } from "@/lib/imageUpload";
 import {
   getEventGraduationBatches,
   toISTInputString,
@@ -325,14 +326,14 @@ export default function AdminEventEditPanel({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMessage("Image must be under 5MB.");
-      return;
-    }
-    setBannerFile(file);
-    const reader = new FileReader();
-    reader.onload = () => setBannerFilePreview(reader.result as string);
-    reader.readAsDataURL(file);
+    readImagePreview(file)
+      .then((preview) => {
+        setBannerFile(file);
+        setBannerFilePreview(preview);
+      })
+      .catch((err) => {
+        setErrorMessage(err instanceof Error ? err.message : "Could not read image.");
+      });
   };
 
   const handleBatchToggle = (batch: number) => {

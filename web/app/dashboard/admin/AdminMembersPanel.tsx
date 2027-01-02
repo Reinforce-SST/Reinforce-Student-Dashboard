@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type MemberTier, type StudentProfile } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
+import { downloadBlob } from "@/lib/download";
 import MemberIcon from "@/components/dashboard/MemberIcon";
 import LoadingBar from "@/components/dashboard/LoadingBar";
 import PaginationBar from "@/components/dashboard/PaginationBar";
@@ -173,14 +174,7 @@ export default function AdminMembersPanel({ token }: AdminMembersPanelProps) {
     setError("");
     try {
       const blob = await api.adminExportDirectoryCsv(token, queryParams);
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `reinforce-members-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
+      downloadBlob(blob, `reinforce-members-${new Date().toISOString().slice(0, 10)}.csv`);
       setStatusMessage(`Exported ${directory?.total ?? 0} matching members to CSV.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to export CSV.");

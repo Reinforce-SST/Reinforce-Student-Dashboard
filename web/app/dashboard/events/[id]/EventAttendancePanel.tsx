@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { api, type EventRegistration, type AttendeeProfile, type StudentProfile } from "@/lib/api";
+import { downloadBlob } from "@/lib/download";
 import MemberIcon from "@/components/dashboard/MemberIcon";
 import StudentHoverCard from "./StudentHoverCard";
 import { ALL_CATEGORIES, CONTRIBUTION_CATEGORY_INDEX, type ContributionCategory } from "@/lib/contributionData";
@@ -388,8 +389,6 @@ export default function EventAttendancePanel({
 
     try {
       const blob = await api.adminDownloadAttendanceCsv(token, eventId, activeFilter);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
       const cleanSlug = eventId.replace(/[^a-zA-Z0-9_-]/g, "_");
       const scopeLabel = activeFilter
         ? activeFilter === "checked_in"
@@ -397,12 +396,7 @@ export default function EventAttendancePanel({
           : activeFilter
         : "all";
       const dateStr = new Date().toISOString().slice(0, 10);
-      link.href = url;
-      link.download = `${cleanSlug}-attendance-${scopeLabel}-${dateStr}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `${cleanSlug}-attendance-${scopeLabel}-${dateStr}.csv`);
 
       setShowExportMenu(false);
       setSuccessMsg("Attendance CSV downloaded successfully from backend!");

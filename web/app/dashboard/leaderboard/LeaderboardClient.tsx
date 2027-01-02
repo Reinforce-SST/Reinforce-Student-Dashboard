@@ -13,14 +13,10 @@ import { useDebounce } from "@/lib/useDebounce";
 import { api, type StudentProfile, type TrackPoints } from "@/lib/api";
 import { appCache } from "@/lib/cache";
 import { type LeaderboardEntry } from "@/lib/leaderboardData";
+import { getInitials as sharedGetInitials } from "@/lib/initials";
 import styles from "./Leaderboard.module.css";
 
-function getInitials(name?: string) {
-  if (!name) return "MB";
-  const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
+const getInitials = (name?: string) => sharedGetInitials(name, "MB");
 
 function UserAvatar({
   src,
