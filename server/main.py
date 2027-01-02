@@ -17,15 +17,20 @@ from app.api.v1.endpoints import (
     banners,
     learning_resources,
     invitations,
+    quizzes,
 )
+from app.services.scheduler import app_lifespan
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
+
+
 app = FastAPI(
     docs_url="/docs" if settings.docs_enabled else None,
     redoc_url="/redoc" if settings.docs_enabled else None,
     openapi_url="/openapi.json" if settings.docs_enabled else None,
+    lifespan=app_lifespan,
 )
-logger = logging.getLogger(__name__)
 
 
 class InternalErrorResponse:
@@ -120,6 +125,7 @@ app.include_router(events.router, prefix=API_PREFIX)
 app.include_router(banners.router, prefix=API_PREFIX)
 app.include_router(learning_resources.router, prefix=API_PREFIX)
 app.include_router(invitations.router, prefix=API_PREFIX)
+app.include_router(quizzes.router, prefix=API_PREFIX)
 
 
 @app.get("/")

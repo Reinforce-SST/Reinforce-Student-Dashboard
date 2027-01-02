@@ -20,7 +20,8 @@ const studentMainMenuLinks: NavLink[] = [
   { href: "/dashboard/spg", label: "SPG Management", icon: "spg" },
   { href: "/dashboard/tickets", label: "Ticket System", icon: "tickets" },
   { href: "/dashboard/events", label: "Events Planner", icon: "events" },
-  { href: "/dashboard/articles", label: "Article Hub", icon: "articles" },
+  { href: "/dashboard/quizzes", label: "Weekly Quizzes", icon: "help-circle" },
+  { href: "/dashboard/articles", label: "Publications", icon: "articles" },
 ];
 
 const studentResourceLinks: NavLink[] = [
@@ -32,6 +33,7 @@ const studentResourceLinks: NavLink[] = [
 const adminCoreLinks: NavLink[] = [
   { href: "/dashboard/admin/banners", label: "Dashboard Banners", icon: "image" },
   { href: "/dashboard/admin/events", label: "Club Events", icon: "calendar" },
+  { href: "/dashboard/admin/quizzes", label: "Weekly Quizzes", icon: "help-circle" },
   { href: "/dashboard/admin/manage-spgs", label: "SPG Management", icon: "spg" },
   { href: "/dashboard/admin/tickets", label: "Ticket Console", icon: "tickets" },
   { href: "/dashboard/admin/contributions", label: "Merit Auditing", icon: "award" },

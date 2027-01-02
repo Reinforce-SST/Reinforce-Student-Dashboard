@@ -1,0 +1,261 @@
+.wrap {
+  margin-top: 3rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--line);
+}
+
+.statsBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.likeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 1.05rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 600;
+  transition: all 140ms ease;
+}
+
+.likeBtn:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.likeBtnActive {
+  background: var(--brand-wash);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.count {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.metaStats {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--ink-3);
+}
+
+.discussionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-bottom: 1.15rem;
+}
+
+.discussionHead h2 {
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.signedInAs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.84rem;
+  color: var(--ink-3);
+}
+
+.primaryBtn,
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.primaryBtn {
+  background: var(--brand);
+  color: var(--black);
+}
+
+.primaryBtn:hover:not(:disabled) {
+  background: var(--brand-hi);
+}
+
+.secondaryBtn {
+  background: var(--surface-2);
+  color: var(--ink-2);
+  border: 1px solid var(--line-2);
+}
+
+.primaryBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.commentForm {
+  margin-bottom: 1.75rem;
+}
+
+.textarea {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  padding: 0.75rem 0.9rem;
+  color: var(--ink);
+  font-size: 0.94rem;
+  resize: vertical;
+}
+
+.textarea:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.formFoot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.6rem;
+}
+
+.commentsList {
+  display: grid;
+  gap: 1rem;
+}
+
+.commentCard {
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.replyCard {
+  background: var(--surface-2);
+  border-color: var(--line-2);
+}
+
+.commentHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+}
+
+.commentAuthorRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.authorChip {
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.authorChip:hover {
+  color: var(--brand);
+}
+
+.sstBadge {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: var(--radius-pill);
+  background: var(--brand-wash);
+  border: 1px solid var(--brand-line);
+  color: var(--brand);
+  letter-spacing: 0.05em;
+}
+
+.commentDate {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-3);
+}
+
+.commentActions {
+  display: inline-flex;
+  gap: 0.65rem;
+}
+
+.inlineBtn,
+.inlineBtnDanger {
+  font-size: 0.8rem;
+  color: var(--ink-3);
+}
+
+.inlineBtn:hover {
+  color: var(--brand);
+}
+
+.inlineBtnDanger:hover {
+  color: #fca5a5;
+}
+
+.commentBody {
+  color: var(--ink-2);
+  font-size: 0.95rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.deletedText {
+  color: var(--ink-4);
+  font-style: italic;
+  font-size: 0.9rem;
+}
+
+.mention {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.editBox,
+.replyForm {
+  margin-top: 0.75rem;
+}
+
+.editActions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.repliesList {
+  margin-top: 0.9rem;
+  padding-left: 1.15rem;
+  border-left: 2px solid var(--line-2);
+  display: grid;
+  gap: 0.75rem;
+}
+
+.error {
+  margin-bottom: 1rem;
+  color: #fca5a5;
+  font-size: 0.88rem;
+}
+
+.muted {
+  color: var(--ink-3);
+  font-size: 0.92rem;
+}

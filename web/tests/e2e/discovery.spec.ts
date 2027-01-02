@@ -34,27 +34,15 @@ test.describe("idea jar", () => {
   });
 });
 
-test.describe("article hub", () => {
-  test("lists published articles", async ({ page, app }) => {
+test.describe("publications hub", () => {
+  test("links to the public articles, research, and write hubs", async ({ page, app }) => {
     await app.enter("/dashboard/articles");
-    await expect(page.getByRole("heading", { name: "Article Hub", exact: true }).first()).toBeVisible();
-    await expect(page.getByRole("heading", { name: data.article.title })).toBeVisible();
-  });
-
-  /** The field is debounced, so the search request is the thing to assert on. */
-  test("searching queries the API with the term", async ({ page, app }) => {
-    await app.enter("/dashboard/articles");
-    await page.getByLabel("Search articles").fill("retrieval");
-    await expect
-      .poll(() => app.world.calls.some(call => call.path === "/blogs" && call.method === "GET"))
-      .toBe(true);
-    await expect(page.getByRole("heading", { name: data.article.title })).toBeVisible();
-  });
-
-  test("a search with no matches says so", async ({ page, app }) => {
-    await app.enter("/dashboard/articles");
-    await page.getByLabel("Search articles").fill("nothing matches this");
-    await expect(page.getByText(/No published articles found/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Publications", exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: /Browse Articles/i })).toHaveAttribute("href", "/articles");
+    await expect(page.getByRole("link", { name: /Browse Research/i })).toHaveAttribute("href", "/research");
+    await expect(page.getByRole("link", { name: /Write an Article/i })).toHaveAttribute("href", "/write?kind=article");
+    await expect(page.getByRole("link", { name: /Submit Research/i })).toHaveAttribute("href", "/write?kind=research_paper");
+    expect(app.problems, app.problems.join("\n")).toEqual([]);
   });
 
   test("article detail renders the body", async ({ page, app }) => {

@@ -12,9 +12,9 @@ The Reinforce Club (SST) platform. Three surfaces, one codebase:
 
 | Surface | State | Path |
 |---|---|---|
-| Public website | Landing page and project/track browsing | `web/` |
-| Member dashboard | Auth, profile, tickets, and member navigation | `web/` |
-| API | Users, tickets, SPGs, events, ideas, blogs, contributions | `server/` |
+| Public website | Landing page, tracks, projects, SEO `/articles` & `/research` hubs, `/write` studio | `web/` |
+| Member dashboard | SST-gated auth, profile, tickets, SPGs, events, ideas, admin moderation | `web/` |
+| API | Users, tickets, SPGs, events, ideas, blogs/research, contributions | `server/` |
 
 The product specification is the PRD. **Do not assume a feature exists because
 the PRD describes it.** Check the code and deployment.
@@ -77,6 +77,15 @@ The website's authoritative profile is `users/{firebase_uid}`. Linking writes
 `users/{email}` and `users/{discord_id}` aliases for YUVI in one transaction.
 Ticket access from a legacy Discord ID requires a reciprocal link; a raw ID
 is not ownership proof. See docs/DATA_CONTRACT.md.
+
+### 4. Two-tier Google OAuth (Reader vs SST Member)
+
+Public pages offer optional general Google Sign-In (`NavAccountMenu`) so any
+verified Google user can like and comment on `/articles` and `/research` via
+`get_reader_user` in `server/app/api/security.py`. Non-SST accounts must never
+create `users/{uid}` records, access `/dashboard`, or see authoring CTAs; all
+club endpoints and `/write` remain strictly behind `get_current_user`
+(`@sst.scaler.com` / `@scaler.com`). See [`docs/PUBLICATIONS.md`](docs/PUBLICATIONS.md).
 
 ## Known defects — do not "fix in passing"
 

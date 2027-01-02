@@ -146,6 +146,36 @@ Older API clients that update only legacy fields preserve the id list. Public
 event pages show linked resources that are published; hidden or deleted links
 remain absent from public responses.
 
+Events auto-created by the Weekly Quiz scheduler also carry an optional
+`quiz_id` (`string | null`) pointing to `quizzes/{quiz_id}` (`event_type: "Weekly Quiz"`,
+`track: "misc"`, `format: "online"`).
+
+---
+
+## `quizzes/{quiz_id}` & `quiz_attempts/{quiz_id}_{firebase_uid}`
+
+Weekly quizzes are owned by this API. YUVI does not read or write either collection;
+it only receives `POST /quizzes/announce` webhooks (authenticated with `X-Internal-Secret`)
+when a scheduled quiz goes live, posting to `ANNOUNCEMENTS_CHANNEL_ID` (or
+`QUIZ_ANNOUNCEMENTS_CHANNEL_ID`).
+
+- `quizzes/{quiz_id}` (`quiz_<12 hex>`): stores `week_number`, `title` (default
+  `"Week {week_number} Quiz"`), `topic`, `description`, `event_id`, `starts_at`,
+  `ends_at`, `status` (`draft | scheduled | archived`), `points_per_question`
+  (default `1`), `time_limit_minutes` (optional, default `null`), `reveal_answers`
+  (`on_submit | after_close`, default `on_submit`), `shuffle_questions`,
+  `questions` (`[{ id, prompt, options, correct_option_index, explanation }]`),
+  `announced_at`, `created_by`, `created_at`, and `updated_at`. Non-admin API
+  responses strip `correct_option_index` and `explanation` until answers are revealed.
+- `quiz_attempts/{quiz_id}_{firebase_uid}`: deterministic composite ID enforcing
+  one attempt per canonical user (`users/{uid}` with `id == uid`) per quiz.
+  Stores `quiz_id`, `user_id`, `status` (`in_progress | submitted`),
+  `question_order`, `answers`, `score`, `max_score`, `points_awarded`,
+  `contribution_id`, `started_at`, `expires_at`, and `submitted_at`.
+- Merit points (`score * points_per_question`) are always awarded under
+  `ContributionTrack.MISC` (`category: "participation"`) through
+  `server/app/services/contributions.py` and synced to `users/{uid}.points`.
+
 ---
 
 ## `discord_link_tokens/{sha256(token)}`
@@ -570,6 +600,56 @@ The admin-only `POST /api/v1/tickets/{ticket_id}/approve-spg` route implements
 approval. Generic ticket status changes cannot resolve an SPG registration.
 The Discord bot may close a ticket directly; closing it is not approval and
 creates no SPG.
+
+---
+
+## `blogs/{blog_id}` — Articles & Research Papers
+
+Public articles (`/articles`) and research papers/preprints (`/research`) share
+the `blogs` collection. Only the API writes here; YUVI does not read or write
+this collection.
+
+```jsonc
+{
+  "id": "string",
+  "slug": "kebab-case-slug",
+  "title": "string (3-200)",
+  "summary": "string (10-500)",
+  "content": "Markdown string (may include fenced html-embed blocks)",
+  "cover_image_url": "http(s) URL | null",
+  "author_uid": "Firebase UID",
+  "author_name": "string | null",       // display name only, never raw email
+  "author_avatar": "http(s) URL | null",
+  "tags": ["lowercase-tag"],            // up to 10
+  "external_links": [                   // up to 8 (arXiv, Medium, GitHub, Colab, Hugging Face, etc.)
+    { "label": "string (1-60)", "url": "http(s) URL" }
+  ],
+  "reading_time_minutes": 3,
+  "status": "draft | pending_review | published | rejected | archived | unlisted",
+  "rejection_reason": "string | null",  // exposed only to author and admins
+  "reviewed_by_uid": "string | null",
+  "reviewed_at": "ISO-8601 | null",
+  "kind": "article | research_paper",
+  "paper": {                            // required for research_paper, null for article
+    "paper_type": "paper | preprint",   // defaults to "paper" for legacy docs
+    "authors": ["string"],              // 1-30
+    "venue": "string | null",
+    "paper_url": "http(s) URL"
+  },
+  "stats": { "upvote_count": 0, "comment_count": 0, "view_count": 0 },
+  "created_at": "ISO-8601",
+  "updated_at": "ISO-8601",
+  "published_at": "ISO-8601 | null"
+}
+```
+
+Subcollections:
+- `blogs/{blog_id}/upvotes/{user_uid}` — `{ "user_uid": "string", "created_at": "ISO-8601" }`. Any verified Google account (`get_reader_user`) can toggle an upvote on a readable post.
+- `blogs/{blog_id}/comments/{comment_id}` — 1-level threaded comments (`parent_id: null | root_comment_id`). Stores `author_uid`, `author_name`, `author_avatar`, `author_is_sst`, `content`, `reply_to_user`, `reply_count`, `is_edited`, `is_deleted`, `created_at`, `updated_at`. Any verified Google account can post/edit/delete their own comments; admins can soft-delete any comment.
+
+Publishing rules:
+- Articles (`kind: "article"`) may be published immediately by any verified `@sst.scaler.com` / `@scaler.com` user; admins can moderate (archive/edit/delete).
+- Research posts (`kind: "research_paper"`) submitted by non-admins enter `pending_review` and require admin approval (`POST /api/v1/blogs/{blog_id}/review`) before becoming `published`. Edits to an already-published research post stay `published` (with admin moderation available).
 
 ---
 

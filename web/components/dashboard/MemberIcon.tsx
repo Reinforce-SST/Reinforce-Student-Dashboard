@@ -55,7 +55,8 @@ export type IconName =
   | "inbox"
   | "refresh"
   | "copy"
-  | "unlock";
+  | "unlock"
+  | "help-circle";
 
 const paths: Record<IconName, ReactNode> = {
   overview: (
@@ -372,6 +373,13 @@ const paths: Record<IconName, ReactNode> = {
       <rect width="7" height="7" x="14" y="3" rx="1" />
       <rect width="7" height="7" x="14" y="14" rx="1" />
       <rect width="7" height="7" x="3" y="14" rx="1" />
+    </>
+  ),
+  "help-circle": (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+      <path d="M12 17h.01" />
     </>
   ),
 };

@@ -23,6 +23,7 @@ Documentation is organized into **three layers of depth** so humans and AI agent
 | Document | Purpose |
 |---|---|
 | [Firestore Data Contract](DATA_CONTRACT.md) | Shared Dashboard/YUVI collections, document shapes, timestamp rules, and ownership invariants |
+| [Publications & Reader Auth](PUBLICATIONS.md) | Public `/articles` & `/research` hubs, `/write` studio, research review, XSS sandboxing, and two-tier Google OAuth |
 | [SPG Workflow](SPG_WORKFLOW.md) | Registration, approval, progress reports, and milestone lifecycles |
 | [Admin Roles](ADMIN_ROLES.md) | Firebase custom claim provisioning (`admin: true`) and media upload setup |
 | [CI & Tests Map](CI_TESTS_MAP.md) | Test suites, fixtures, and CI gate coverage |

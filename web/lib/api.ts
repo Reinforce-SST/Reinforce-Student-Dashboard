@@ -9,6 +9,7 @@
  * - `spgs.ts`: SPGs, milestones, submilestones, and progress reports
  * - `events-banners.ts`: events, teams, Event Matrix, attendance, and banners
  * - `contributions-resources-invitations.ts`: merits, learning resources, and invitations
+ * - `quizzes.ts`: Weekly Quizzes student runner & admin builder endpoints
  *
  * This file preserves all existing `@/lib/api` and Node test imports.
  */
@@ -18,9 +19,11 @@ import { usersTicketsApi } from "./api/users-tickets";
 import { spgsApi } from "./api/spgs";
 import { eventsBannersApi } from "./api/events-banners";
 import { contributionsResourcesInvitationsApi } from "./api/contributions-resources-invitations";
+import { quizzesApi } from "./api/quizzes";
 
 export { ApiError, appCache, formatApiErrorMessage } from "./api/client";
 export * from "./api/types";
+export * from "./api/quizzes";
 
 export const api = {
   invalidate: (tags: string | string[]) => appCache.invalidateTags(tags),
@@ -29,4 +32,5 @@ export const api = {
   ...spgsApi,
   ...eventsBannersApi,
   ...contributionsResourcesInvitationsApi,
+  ...quizzesApi,
 };

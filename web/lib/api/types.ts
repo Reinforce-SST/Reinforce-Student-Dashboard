@@ -135,6 +135,7 @@ export type EventSummaryItem = {
   matrix_columns?: import("../../types/event-matrix").MatrixColumnDef[];
   matrix_access_uids?: string[];
   can_access_matrix?: boolean;
+  quiz_id?: string | null;
   status: string;
 };
 
@@ -204,6 +205,7 @@ export type EventDocument = {
   matrix_columns?: import("../../types/event-matrix").MatrixColumnDef[];
   matrix_access_uids?: string[];
   can_access_matrix?: boolean;
+  quiz_id?: string | null;
   status: string;
   created_by?: string;
   created_at?: string;

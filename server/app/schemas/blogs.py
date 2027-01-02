@@ -4,7 +4,7 @@ from datetime import timezone
 from enum import Enum
 import math
 import re
-from typing import Annotated, List, Optional
+from typing import Annotated, List, Literal, Optional
 from urllib.parse import urlparse
 from pydantic import (
     AfterValidator,
@@ -22,6 +22,7 @@ from pydantic import (
 # ---------------------------------------------------------------------------
 
 NonBlankStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+BlogContentStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150_000)]
 BlogTitleStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
 BlogSummaryStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=500)]
 CommentContentStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
@@ -50,9 +51,17 @@ class BlogKind(str, Enum):
     RESEARCH_PAPER = "research_paper"
 
 
+class PaperCategory(str, Enum):
+    """Whether a research post is a published paper or a preprint."""
+    PAPER = "paper"
+    PREPRINT = "preprint"
+
+
 class BlogStatus(str, Enum):
     DRAFT = "draft"
+    PENDING_REVIEW = "pending_review"
     PUBLISHED = "published"
+    REJECTED = "rejected"
     ARCHIVED = "archived"
     UNLISTED = "unlisted"
 
@@ -78,10 +87,34 @@ PaperUrl = Annotated[
 PaperAuthor = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
-class PaperDetails(BaseModel):
-    """What makes a research paper citable: who wrote it, where, and the link."""
+def _optional_web_address(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    return _web_address(cleaned)
+
+
+CoverImageUrl = Annotated[
+    Optional[str],
+    AfterValidator(_optional_web_address),
+]
+
+
+class ExternalLink(BaseModel):
+    """External platform link attached to an article or research post (e.g. arXiv, Medium, GitHub, Colab)."""
     model_config = ConfigDict(extra="forbid")
 
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    url: PaperUrl
+
+
+class PaperDetails(BaseModel):
+    """What makes a research paper citable: category, who wrote it, where, and the link."""
+    model_config = ConfigDict(extra="forbid")
+
+    paper_type: PaperCategory = PaperCategory.PAPER
     authors: List[PaperAuthor] = Field(min_length=1, max_length=30)
     venue: Optional[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]] = None
     paper_url: PaperUrl
@@ -103,8 +136,9 @@ class BlogStats(BaseModel):
 class BlogBase(BaseModel):
     title: BlogTitleStr
     summary: BlogSummaryStr
-    cover_image_url: Optional[str] = None
+    cover_image_url: CoverImageUrl = None
     tags: List[str] = Field(default_factory=list, max_length=10)
+    external_links: List[ExternalLink] = Field(default_factory=list, max_length=8)
     status: BlogStatus = BlogStatus.DRAFT
 
 
@@ -113,7 +147,7 @@ class BlogCreate(BlogBase):
     model_config = ConfigDict(extra="forbid")
 
     slug: Optional[SlugStr] = None  # Auto-derived from title if omitted
-    content: NonBlankStr            # Full Markdown content
+    content: BlogContentStr         # Full Markdown content (max 150 KB)
     kind: BlogKind = BlogKind.ARTICLE
     paper: Optional[PaperDetails] = None
 
@@ -130,14 +164,23 @@ class BlogUpdate(BaseModel):
     title: Optional[BlogTitleStr] = None
     slug: Optional[SlugStr] = None
     summary: Optional[BlogSummaryStr] = None
-    cover_image_url: Optional[str] = None
-    content: Optional[NonBlankStr] = None
+    cover_image_url: CoverImageUrl = None
+    content: Optional[BlogContentStr] = None
     tags: Optional[List[str]] = Field(default=None, max_length=10)
+    external_links: Optional[List[ExternalLink]] = Field(default=None, max_length=8)
     status: Optional[BlogStatus] = None
     # Checked against the stored article by the endpoint, since either may be
     # omitted and the result is what has to agree.
     kind: Optional[BlogKind] = None
     paper: Optional[PaperDetails] = None
+
+
+class BlogReviewRequest(BaseModel):
+    """Admin moderation action for articles and research submissions."""
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["approve", "reject", "archive", "publish"]
+    reason: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]] = None
 
 
 class BlogDocument(BaseModel):
@@ -151,9 +194,15 @@ class BlogDocument(BaseModel):
     content: str
     cover_image_url: Optional[str] = None
     author_uid: str
+    author_name: Optional[str] = None
+    author_avatar: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
+    external_links: List[ExternalLink] = Field(default_factory=list)
     reading_time_minutes: int = 1
     status: BlogStatus = BlogStatus.DRAFT
+    rejection_reason: Optional[str] = None
+    reviewed_by_uid: Optional[str] = None
+    reviewed_at: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
     published_at: Optional[str] = None
@@ -170,9 +219,15 @@ class BlogSummary(BaseModel):
     summary: str
     cover_image_url: Optional[str] = None
     author_uid: str
+    author_name: Optional[str] = None
+    author_avatar: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
+    external_links: List[ExternalLink] = Field(default_factory=list)
     reading_time_minutes: int
     status: BlogStatus
+    rejection_reason: Optional[str] = None
+    reviewed_by_uid: Optional[str] = None
+    reviewed_at: Optional[str] = None
     created_at: Optional[str] = None
     published_at: Optional[str] = None
     stats: BlogStats
@@ -218,7 +273,7 @@ class CommentCreate(BaseModel):
         default=None,
         description="null for root comments, or the ID of the root comment for replies."
     )
-    reply_to_user: Optional[str] = Field(
+    reply_to_user: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]] = Field(
         default=None,
         description="Username/handle mention if replying within a thread (e.g. '@Jane')."
     )
@@ -241,6 +296,9 @@ class CommentDocument(BaseModel):
     reply_to_user: Optional[str] = None
     content: str
     author_uid: str
+    author_name: Optional[str] = None
+    author_avatar: Optional[str] = None
+    author_is_sst: bool = False
     reply_count: int = 0
     is_edited: bool = False
     is_deleted: bool = False
@@ -256,6 +314,9 @@ class CommentResponse(BaseModel):
     reply_to_user: Optional[str] = None
     content: str
     author_uid: Optional[str] = None
+    author_name: Optional[str] = None
+    author_avatar: Optional[str] = None
+    author_is_sst: bool = False
     reply_count: int = 0
     is_edited: bool = False
     is_deleted: bool = False
@@ -268,6 +329,9 @@ class CommentResponse(BaseModel):
         if self.is_deleted:
             self.content = "[This comment was deleted]"
             self.author_uid = None
+            self.author_name = None
+            self.author_avatar = None
+            self.author_is_sst = False
         return self
 
 
