@@ -29,24 +29,30 @@ Never break existing imports or tests when decomposing a monolith:
 Before creating a helper, verify whether one already exists:
 
 ### Backend (`server/app/`)
-- **Auth & Roles**: `app/api/security.py` (`get_current_user`, `get_optional_current_user`, `require_admin`, `get_admin_user`, `verify_internal_bot_secret`) and `app/utils.py` (`get_user_uid`, `is_admin_user`, `now_iso`, `slugify`, `resolve_batch_year`).
-- **URL Validation**: `app/schemas/common.py` (`validate_http_url`, `reject_dangerous_scheme`, `SafeHttpUrl`, `SafeHrefUrl`, `NonBlankStr`, `TitleStr`, `DescriptionStr`).
+- **Auth & Roles**: `app/api/security.py` (`get_current_user`, `get_optional_current_user`, `require_admin`, `get_admin_user`, `verify_internal_bot_secret`) and `app/utils.py` (`get_user_uid`, `is_admin_user`).
+- **Time, Slugs, CSV & Filters**: `app/utils.py` (`utcnow`, `now_iso`, `iso_str`, `parse_utc`, `slugify`, `resolve_batch_year`, `sanitize_csv_cell`, `apply_field_filter`).
+- **Firestore Transactions**: `app/services/firebase.py` (`get_db`, `run_in_transaction`, `upload_file_to_storage`). Do not redefine `run_in_transaction` per service.
+- **Schema Primitives & URL Validation**: `app/schemas/common.py` (`UtcDatetime`, `NonBlankStr`, `TitleStr`, `DescriptionStr`, `validate_http_url`, `reject_dangerous_scheme`, `SafeHttpUrl`, `SafeHrefUrl`).
+- **User Lookup & Batch Hydration**: `app/services/user_lookup.py` (`is_canonical_user_doc`, `canonical_user_exists`, `batch_get_user_docs`). Always use `batch_get_user_docs` instead of per-UID `.get()` loops.
+- **YUVI Bot Bridge**: `app/services/yuvi_client.py` (`is_bot_configured`, `bot_headers`, `post_bot_json`). Do not hand-roll `urllib.request` calls to YUVI.
 - **Discord Link Proof**: `app/services/discord_link.py` (`consume_link`, `unlink_member`, `linked_discord_id`).
 - **Merit Points**: `app/services/contributions.py` (`award_user`, `award_spg`, `sync_user_points`). Never write raw `contributions` docs or duplicate point-sync loops in endpoint files.
-- **Media & PDFs**: `app/services/images.py` (`read_image`) and `app/services/uploads.py` (`store_pdf`).
+- **Media & PDFs**: `app/services/images.py` (`read_image`, `upload_validated_image`) and `app/services/uploads.py` (`store_pdf`).
 
 ### Frontend (`web/lib/` & `web/components/dashboard/`)
-- **HTTP & Caching**: `lib/api.ts` + `lib/api/client.ts` (`request`, `ApiError`, `appCache`), `lib/cache.ts` (`MemoryCache`).
+- **HTTP, Uploads, Downloads & Caching**: `lib/api.ts` + `lib/api/client.ts` (`request`, `requestBlob`, `ApiError`, `appCache`), `lib/cache.ts` (`MemoryCache`). Route JSON calls, `FormData` uploads, and CSV/blob downloads through `request()` / `requestBlob()` — do not write raw `fetch()` wrappers or parallel API clients.
+- **Batched Profile Lookups**: `api.getUserProfilesBatch(token, uids)` — never call `api.getUserProfile` inside a loop.
 - **URL Safety**: `lib/url.ts` (`safeUrl`, `safeHref`) — **mandatory** for every user-supplied external `<a href={...}>` (React 19 throws fatal render crashes on `javascript:` URLs).
+- **Browser Micro-Utilities**: `lib/download.ts` (`downloadBlob`, `downloadJson`, `escapeCsvCell`), `lib/imageUpload.ts` (`readImagePreview`, `MAX_IMAGE_UPLOAD_BYTES`), `lib/initials.ts` (`getInitials`), `lib/useCopyToClipboard.ts` (`useCopyToClipboard`), `lib/useDebounce.ts` (`useDebounce`).
 - **Dates & IST**: `lib/eventsData.ts` (`parseDateOrIST`, `toISTInputString`, `fromISTInputString`, `formatEventDuration`, `getEventGraduationBatches`).
 - **Shared Admin Event Form Logic**: `app/dashboard/admin/eventFormShared.ts` (`DEFAULT_SUBMISSION_CONFIG`, `buildIntakePresetField`, `formatEventDurationLabel`).
-- **Shared UI Primitives**: `PaginationBar.tsx`, `MemberPicker.tsx`, `ConfirmModal.tsx` / `useConfirmDialog.tsx`, `ArticleMarkdown.tsx`, `LoadingBar.tsx`.
+- **Shared UI Primitives**: `Modal.tsx`, `PaginationBar.tsx`, `MemberPicker.tsx`, `ConfirmModal.tsx` / `useConfirmDialog.tsx`, `ArticleMarkdown.tsx`, `LoadingBar.tsx`.
 
 ---
 
 ## 3. Security & Data-Integrity Invariants
 
 - **No nested `<form>` elements**: Render modal pickers outside outer `</form>` tags.
-- **CSV exports**: Sanitize every cell with `_sanitize_csv_cell` to block formula injection (`=`, `+`, `-`, `@`).
+- **CSV exports**: Sanitize every cell with `sanitize_csv_cell` (`server/app/utils.py`) or `escapeCsvCell` (`web/lib/download.ts`) to block formula injection (`=`, `+`, `-`, `@`).
 - **Timestamps**: Ticket & message documents in Firestore use native UTC `datetime` (Firestore `Timestamp`) across both `server/` and `YUVI`.
 - **Cache isolation**: User-private caches must clear on `onIdTokenChanged` UID transitions/sign-out, not only on explicit `signOut()` clicks.

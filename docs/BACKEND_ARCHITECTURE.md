@@ -8,7 +8,7 @@ Detailed map of the FastAPI backend at `Reinforce-Student-Dashboard/server/`.
 
 - `server/main.py`: FastAPI app creation, CORS configuration, `/health` endpoint, and mounting all v1 routers under `/api/v1`.
 - `server/app/services/config.py`: `Settings` (`pydantic-settings`), `bot_endpoint(path)` URL normalizer for `YUVI_BOT_URL`, and `BOT_INTERNAL_SECRET`.
-- `server/app/services/firebase.py`: Thread-safe lazy Firebase Admin initialization (`ensure_app()` guarded by `_app_lock`, failing closed on missing explicit `FIREBASE_CREDENTIALS_PATH`), `get_db()`, and Cloud Storage upload helper.
+- `server/app/services/firebase.py`: Thread-safe lazy Firebase Admin initialization (`ensure_app()` guarded by `_app_lock`, failing closed on missing explicit `FIREBASE_CREDENTIALS_PATH`), `get_db()`, `run_in_transaction()`, and Cloud Storage upload helper.
 - `server/app/api/security.py`:
   - `_verify_credential`: Verifies Firebase ID tokens with `check_revoked=True`, enforces `@sst.scaler.com` / `@scaler.com` + `email_verified`, handles `UserDisabledError` (403), `RevokedIdTokenError` / `InvalidIdTokenError` / `ValueError` (401), and `CertificateFetchError` (503).
   - `get_current_user`: Accepts Firebase Bearer token or `X-Internal-Secret` (`is_bot: True, admin: False` — never grants global human admin).
@@ -52,11 +52,13 @@ Decomposed from the original 5,075-LOC `events.py`:
 
 ## 3. Domain Services (`server/app/services/`)
 
+- `yuvi_client.py`: Shared internal HTTP client (`is_bot_configured`, `bot_headers`, `post_bot_json`) for calling the YUVI Discord bot bridge with `X-Internal-Secret`.
+- `user_lookup.py`: Shared canonical `users/{uid}` validation (`is_canonical_user_doc`, `canonical_user_exists`) and chunked `db.get_all` profile hydration (`batch_get_user_docs`) with sequential fallback for test doubles.
 - `discord_link.py`: Transactional one-time proof consumption and `discord_links/{discord_id}` uniqueness enforcement.
 - `spgs.py`: SPG creation, membership/lead/status transitions, milestone CRUD, and event-registration synchronization.
 - `spg_reports.py`: Transactional report sequence allocation (`next_sequence_number(..., transaction=transaction)`), PDF/text storage, and admin verification.
 - `contributions.py`: Deterministic deduplication-key merit awards, transactional review/revoke/update, and `sync_user_points`.
-- `images.py` & `uploads.py`: Magic-byte validation and Cloud Storage persistence for images and PDFs.
+- `images.py` & `uploads.py`: Magic-byte validation (`read_image`, `upload_validated_image`) and Cloud Storage persistence for images and PDFs.
 
 ---
 

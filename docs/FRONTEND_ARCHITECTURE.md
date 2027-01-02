@@ -9,7 +9,7 @@ Detailed map of the Next.js App Router application at `Reinforce-Student-Dashboa
 | Module | Responsibility |
 |---|---|
 | `lib/api.ts` | Thin facade re-exporting `api`, `ApiError`, `appCache`, and all DTO types from `lib/api/*`. Preserves `@/lib/api` and Node test imports. |
-| `lib/api/client.ts` | Shared `request<T>()` with 20s timeout, caller `AbortSignal` merging (`combineSignals`), `204`/`205` empty-body handling (`parseJsonOrEmpty`), and automatic 401 Firebase token refresh + retry. |
+| `lib/api/client.ts` | Shared `request<T>()` and `requestBlob()` with 20s timeout, caller `AbortSignal` merging (`combineSignals`), `204`/`205` empty-body handling (`parseJsonOrEmpty`), `FormData` support, and automatic 401 Firebase token refresh + retry. |
 | `lib/api/types.ts` | Shared DTO types, `CATEGORY_LABEL`, `STATUS_LABEL`, and `ticketFields()` normalizer. |
 | `lib/api/articles-ideas.ts` | Blogs/articles and Idea Jar API methods. |
 | `lib/api/users-tickets.ts` | Auth sync, profile, avatar upload, directory, and ticket API methods. |
@@ -23,6 +23,10 @@ Detailed map of the Next.js App Router application at `Reinforce-Student-Dashboa
 | `lib/url.ts` | `safeUrl()` (`http:`/`https:` only) and `safeHref()` (also allows single-slash `/...` relative paths) — protects React 19 from fatal `javascript:` URL crashes. |
 | `lib/eventsData.ts` | IST timezone parsing/formatting (`parseDateOrIST`, `toISTInputString`), duration labels, and graduation batch helpers. |
 | `lib/notifications.ts` | Builds validated notification items from tickets, contributions, upcoming events, and pending invitations. |
+| `lib/download.ts` | Shared browser `downloadBlob()`, `downloadJson()`, and `escapeCsvCell()` formula-injection sanitizer. |
+| `lib/imageUpload.ts` | Shared 5 MB image size validation and `FileReader` DataURL preview helper (`readImagePreview()`). |
+| `lib/initials.ts` | Shared `getInitials()` avatar fallback helper. |
+| `lib/useCopyToClipboard.ts` | Shared `useCopyToClipboard()` hook with auto-reset and unmount timer cleanup. |
 
 ---
 
@@ -48,7 +52,7 @@ Detailed map of the Next.js App Router application at `Reinforce-Student-Dashboa
 - `DashboardShell.tsx`, `RequireAuth.tsx`, `Header.tsx` (update route titles here when adding any new dashboard route), `Sidebar.tsx`.
 - `MemberNotifications.tsx`: Bell popover showing pending invitations, ticket/merit updates, and upcoming events.
 - `ArticleMarkdown.tsx`: Safe `react-markdown` renderer (no `rehype-raw`, no `dangerouslySetInnerHTML`).
-- `PaginationBar.tsx`, `MemberPicker.tsx`, `ConfirmModal.tsx` / `useConfirmDialog.tsx`, `AttachProblemModal.tsx`, `LoadingBar.tsx`.
+- `Modal.tsx`, `PaginationBar.tsx`, `MemberPicker.tsx`, `ConfirmModal.tsx` / `useConfirmDialog.tsx`, `AttachProblemModal.tsx`, `LoadingBar.tsx`.
 
 ---
 
