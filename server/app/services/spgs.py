@@ -54,51 +54,19 @@ class SPGError(Exception):
         self.detail = detail
 
 
+from app.services.firebase import run_in_transaction
+from app.services.user_lookup import canonical_user_exists
+from app.utils import utcnow
+
 class SPGRecordInvalid(Exception):
     """A stored SPG document does not match the SPG schema."""
-
-
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def run_in_transaction(db: Any, work: Callable[[Any], Any]) -> Any:
-    """Run `work(transaction)` inside a Firestore transaction.
-
-    Injected so tests can supply their own runner; production always uses this.
-    Matches the contribution service, so both domains commit the same way.
-    """
-    from google.cloud import firestore as google_firestore
-
-    transaction = db.transaction()
-    return google_firestore.transactional(work)(transaction)
 
 
 # ---------------------------------------------------------------------------
 # Identity
 # ---------------------------------------------------------------------------
 
-def canonical_user_exists(db: Any, user_id: str) -> bool:
-    """Is `user_id` a Firebase UID with a canonical user document?
-
-    The `users` collection holds three kinds of document: the profile written
-    at `users/{uid}`, an email-keyed document written by the older auth route,
-    and a Discord-keyed lookup stub. Only the first carries `id` equal to its
-    own document ID, because only the profile writer sets it.
-
-    Checking that pins membership to real UIDs: an email or a Discord snowflake
-    may well have a document, but it is not an identity, so it cannot become a
-    member. This reads the collection and changes nothing — consolidating those
-    documents is a separate piece of work.
-    """
-    candidate = (user_id or "").strip()
-    if not candidate:
-        return False
-    snapshot = db.collection(USERS_COLLECTION).document(candidate).get()
-    if not getattr(snapshot, "exists", False):
-        return False
-    data = snapshot.to_dict() or {}
-    return data.get("id") == candidate
+# canonical_user_exists is imported from app.services.user_lookup.
 
 
 def assert_members_exist(db: Any, member_ids: List[str]) -> None:

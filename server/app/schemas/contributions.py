@@ -3,27 +3,17 @@
 A contribution is the auditable ledger record behind member points.
 """
 
-from datetime import timezone
 from enum import Enum
 from typing import Annotated, List, Literal, Optional
 from pydantic import (
-    AfterValidator,
-    AwareDatetime,
     BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
-    PlainSerializer,
     model_validator,
 )
 
-from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr
-
-UtcDatetime = Annotated[
-    AwareDatetime,
-    AfterValidator(lambda value: value.astimezone(timezone.utc)),
-    PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
-]
+from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr, UtcDatetime
 
 
 def _exact_int(value):

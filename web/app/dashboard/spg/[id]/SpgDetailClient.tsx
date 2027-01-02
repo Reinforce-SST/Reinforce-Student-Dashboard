@@ -154,19 +154,19 @@ export default function SpgDetailClient({ spgId }: { spgId: string }) {
       }
 
       if (spgRes?.member_ids?.length) {
-        void Promise.all(
-          spgRes.member_ids.map(async (uid) => {
-            try {
-              const u = await api.getUserProfile(token, uid);
-              return [uid, { full_name: u.full_name || uid, avatar_url: u.avatar_url || null }] as const;
-            } catch {
+        void api.getUserProfilesBatch(token, spgRes.member_ids)
+          .then((batch) => {
+            const entries = spgRes.member_ids.map((uid) => {
+              const u = batch[uid];
+              if (u) {
+                return [uid, { full_name: u.full_name || uid, avatar_url: u.avatar_url || null }] as const;
+              }
               const fallbackName = spgRes.member_names?.[uid] || (uid === spgRes.lead_id ? spgRes.lead_name : uid) || uid;
               return [uid, { full_name: fallbackName, avatar_url: null }] as const;
-            }
+            });
+            setMembersMap(Object.fromEntries(entries));
           })
-        ).then((entries) => {
-          setMembersMap(Object.fromEntries(entries));
-        }).catch(() => {});
+          .catch(() => {});
       }
       try {
         const repRes = await api.listSpgReports(token, spgId);

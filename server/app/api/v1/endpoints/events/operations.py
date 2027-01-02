@@ -1,8 +1,13 @@
 """Hackathon track selection, project submissions, idea attachment, and comprehensive exports."""
 
+import logging
+
 from .common import *  # noqa: F401,F403
+
+logger = logging.getLogger(__name__)
 from .common import (
     _active_registration,
+    _batch_hydrate_profiles,
     _check_matrix_access,
     _check_member_eligibility,
     _claim_event_slug,
@@ -224,7 +229,7 @@ def submit_event_project(
                     "updated_at": now_timestamp,
                 })
             except Exception as e:
-                print(f"Warning: Failed to sync idea to SPG {spg_id}: {e}")
+                logger.warning("Failed to sync idea to SPG %s: %s", spg_id, e)
 
     # Auto-update matrix cells for submission and idea columns if they exist
     raw_columns: List[Dict[str, Any]] = event_data.get("matrix_columns") or []
@@ -527,28 +532,7 @@ def export_comprehensive_event_data(
                 all_uids.add(m)
 
     # Batch resolve profiles
-    user_profiles: Dict[str, Dict[str, Any]] = {}
-    if all_uids:
-        user_refs = [db.collection(USERS_COLLECTION).document(uid) for uid in all_uids]
-        try:
-            for snap in db.get_all(user_refs):
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[snap.id] = {
-                        "full_name": udata.get("full_name") or "Member",
-                        "email": udata.get("email") or "",
-                        "batch_year": udata.get("batch_year"),
-                    }
-        except Exception:
-            for uid in all_uids:
-                snap = db.collection(USERS_COLLECTION).document(uid).get()
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[uid] = {
-                        "full_name": udata.get("full_name") or "Member",
-                        "email": udata.get("email") or "",
-                        "batch_year": udata.get("batch_year"),
-                    }
+    user_profiles = _batch_hydrate_profiles(all_uids, default_name="Member") if all_uids else {}
 
     rows: List[Dict[str, Any]] = []
     for r_dict in raw_regs:

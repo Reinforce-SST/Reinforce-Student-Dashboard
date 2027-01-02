@@ -3,25 +3,15 @@
 Dedicated schema for Dashboard Hero Banners stored in the 'banners' Firestore collection.
 Independent from events.
 """
-from datetime import timezone
 from enum import Enum
-from typing import Annotated, List, Optional
+from typing import List, Optional
 from pydantic import (
-    AfterValidator,
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
-    PlainSerializer,
     field_validator,
 )
-from app.schemas.common import TitleStr, validate_http_url
-
-UtcDatetime = Annotated[
-    AwareDatetime,
-    AfterValidator(lambda value: value.astimezone(timezone.utc)),
-    PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
-]
+from app.schemas.common import TitleStr, UtcDatetime, validate_http_url
 
 
 class BannerStatus(str, Enum):

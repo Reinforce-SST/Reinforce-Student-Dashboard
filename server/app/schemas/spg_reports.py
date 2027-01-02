@@ -23,27 +23,17 @@ points and creates no contribution — an admin decides separately whether to
 award one through the contribution workflow. See docs/SPG_WORKFLOW.md.
 """
 
-from datetime import timezone
 from enum import Enum
-from typing import Annotated, List, Optional
+from typing import List, Optional
 
 from pydantic import (
-    AfterValidator,
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
-    PlainSerializer,
     model_validator,
 )
 
-from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr
-
-UtcDatetime = Annotated[
-    AwareDatetime,
-    AfterValidator(lambda value: value.astimezone(timezone.utc)),
-    PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
-]
+from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr, UtcDatetime
 
 
 class SPGReportType(str, Enum):

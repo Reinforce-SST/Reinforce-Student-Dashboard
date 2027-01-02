@@ -3,6 +3,7 @@
 from .common import *  # noqa: F401,F403
 from .common import (
     _active_registration,
+    _batch_hydrate_profiles,
     _check_matrix_access,
     _check_member_eligibility,
     _claim_event_slug,
@@ -256,41 +257,7 @@ def list_event_registrations(
             if m:
                 all_uids.add(m)
 
-    user_profiles: Dict[str, Dict[str, Any]] = {}
-    if all_uids:
-        user_refs = [db.collection(USERS_COLLECTION).document(uid) for uid in all_uids]
-        try:
-            user_snaps = db.get_all(user_refs)
-            for snap in user_snaps:
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[snap.id] = {
-                        "id": snap.id,
-                        "full_name": udata.get("full_name") or "Club Member",
-                        "email": udata.get("email") or "",
-                        "avatar_url": udata.get("avatar_url"),
-                        "batch_year": udata.get("batch_year"),
-                        "tier": udata.get("tier") or "beginner",
-                        "role_label": udata.get("role_label"),
-                        "bio": udata.get("bio"),
-                        "points": (udata.get("points") or {}).get("total", 0),
-                    }
-        except Exception:
-            for uid in all_uids:
-                snap = db.collection(USERS_COLLECTION).document(uid).get()
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[uid] = {
-                        "id": uid,
-                        "full_name": udata.get("full_name") or "Club Member",
-                        "email": udata.get("email") or "",
-                        "avatar_url": udata.get("avatar_url"),
-                        "batch_year": udata.get("batch_year"),
-                        "tier": udata.get("tier") or "beginner",
-                        "role_label": udata.get("role_label"),
-                        "bio": udata.get("bio"),
-                        "points": (udata.get("points") or {}).get("total", 0),
-                    }
+    user_profiles = _batch_hydrate_profiles(all_uids) if all_uids else {}
 
     # The attendee list is open to every member, but an attendance note is the
     # admin's own record — often the reason for a disqualification — and the
@@ -379,35 +346,7 @@ def download_event_attendance_csv(
             if m:
                 all_uids.add(m)
 
-    user_profiles: Dict[str, Dict[str, Any]] = {}
-    if all_uids:
-        user_refs = [db.collection(USERS_COLLECTION).document(uid) for uid in all_uids]
-        try:
-            user_snaps = db.get_all(user_refs)
-            for snap in user_snaps:
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[snap.id] = {
-                        "id": snap.id,
-                        "full_name": udata.get("full_name") or "Club Member",
-                        "email": udata.get("email") or "",
-                        "batch_year": udata.get("batch_year"),
-                        "tier": udata.get("tier") or "beginner",
-                        "role_label": udata.get("role_label"),
-                    }
-        except Exception:
-            for uid in all_uids:
-                snap = db.collection(USERS_COLLECTION).document(uid).get()
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[uid] = {
-                        "id": uid,
-                        "full_name": udata.get("full_name") or "Club Member",
-                        "email": udata.get("email") or "",
-                        "batch_year": udata.get("batch_year"),
-                        "tier": udata.get("tier") or "beginner",
-                        "role_label": udata.get("role_label"),
-                    }
+    user_profiles = _batch_hydrate_profiles(all_uids) if all_uids else {}
 
     filtered_regs = raw_regs
     if status_filter:

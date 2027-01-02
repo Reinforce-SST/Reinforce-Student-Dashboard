@@ -24,12 +24,12 @@ async def _quiz_background_loop() -> None:
             db = get_db()
             await asyncio.to_thread(check_and_announce_live_quizzes, db)
         except Exception as exc:
-            logger.debug("Quiz announcement poll skipped: %s", exc)
+            logger.warning("Quiz announcement poll failed: %s", exc)
         try:
             db = get_db()
             await asyncio.to_thread(finalize_expired_quiz_attempts, db)
         except Exception as exc:
-            logger.debug("Quiz expiry finalization sweep skipped: %s", exc)
+            logger.warning("Quiz expiry finalization sweep failed: %s", exc)
         await asyncio.sleep(QUIZ_POLL_INTERVAL_SECONDS)
 
 

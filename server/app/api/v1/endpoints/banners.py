@@ -12,7 +12,7 @@ from google.cloud import firestore
 
 from app.api.security import get_admin_user, get_optional_current_user
 from app.services.firebase import db, upload_file_to_storage
-from app.services.images import ImageRejected, read_image
+from app.services.images import upload_validated_image
 from app.utils import get_user_uid, is_admin_user, now_iso
 from app.schemas.banners import (
     BannerCreate,
@@ -193,23 +193,10 @@ def upload_banner_media(
     current_user: Dict[str, Any] = Depends(get_admin_user),
 ):
     """Upload banner image to Firebase Storage."""
-    try:
-        payload, extension = read_image(file.file, file.content_type)
-    except ImageRejected as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    destination_path = f"banners/media/{uuid.uuid4().hex}.{extension}"
-    try:
-        url = upload_file_to_storage(
-            io.BytesIO(payload),
-            destination_path,
-            f"image/{'jpeg' if extension == 'jpg' else extension}",
-            shareable=True,
-        )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Image storage is unavailable. Try again later.",
-        ) from exc
-
+    url = upload_validated_image(
+        file.file,
+        file.content_type,
+        "banners/media",
+        uploader=upload_file_to_storage,
+    )
     return {"url": url}

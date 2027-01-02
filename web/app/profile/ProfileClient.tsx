@@ -150,7 +150,7 @@ function ProfileClientContent() {
   const [notFound, setNotFound] = useState(false);
 
   // Live Contributions State
-  const contribCacheKey = isOwner ? "contribs:my:100" : (queryId ? `contribs:public:${queryId}:100` : null);
+  const contribCacheKey = isOwner ? "contribs:my:all" : (queryId ? `contribs:public:${queryId}:all` : null);
   const cachedContribs = contribCacheKey ? appCache.get<PublicContributionRecord[]>(contribCacheKey) : null;
 
   const [liveContributions, setLiveContributions] = useState<PublicContributionRecord[]>(() => cachedContribs?.data || []);

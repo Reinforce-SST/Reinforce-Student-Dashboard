@@ -179,6 +179,38 @@ def _doc_to_event_document(doc: firestore.DocumentSnapshot) -> EventDocument:
     return EventDocument.model_validate(data)
 
 
+def _get_visible_event_or_404(
+    id_or_slug: str, current_user: Optional[Dict[str, Any]]
+) -> tuple[firestore.DocumentSnapshot, EventDocument]:
+    """Fetch an event and enforce draft/archived visibility for non-admins."""
+    event_doc = _get_event_doc_or_404(id_or_slug)
+    event = _doc_to_event_document(event_doc)
+    if not is_admin_user(current_user) and event.status in {
+        EventStatus.DRAFT.value,
+        EventStatus.ARCHIVED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Event '{id_or_slug}' not found",
+        )
+    return event_doc, event
+
+
+def _assert_roster_unlocked(
+    event: EventDocument,
+    current_user: Optional[Dict[str, Any]],
+    detail: str = "Team rosters are locked for this event.",
+) -> None:
+    """Reject roster mutations once `team_settings.lock_rosters_at` has passed (non-admins)."""
+    if event.team_settings and event.team_settings.lock_rosters_at:
+        lock_dt = _parse_utc(str(event.team_settings.lock_rosters_at))
+        if lock_dt <= datetime.now(timezone.utc) and not is_admin_user(current_user):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=detail,
+            )
+
+
 def _doc_to_event_summary(doc: firestore.DocumentSnapshot) -> EventSummary:
     data = doc.to_dict() or {}
     data["id"] = doc.id
@@ -195,15 +227,17 @@ def invalidate_events_cache() -> None:
 
 def _get_all_event_summaries() -> List[EventSummary]:
     now = time.time()
+    # Resolve proxy target so test monkeypatches of events.db produce a distinct db_id.
+    current_db_id = id(db._target()) if isinstance(db, _PackageAttrProxy) else id(db)
     if (
-        _events_summary_cache["db_id"] == id(db)
+        _events_summary_cache["db_id"] == current_db_id
         and now - _events_summary_cache["timestamp"] < _EVENTS_CACHE_TTL_SECONDS
     ):
         return _events_summary_cache["items"]
 
     items = [_doc_to_event_summary(d) for d in db.collection(EVENTS_COLLECTION).stream()]
     _events_summary_cache["timestamp"] = now
-    _events_summary_cache["db_id"] = id(db)
+    _events_summary_cache["db_id"] = current_db_id
     _events_summary_cache["items"] = items
     return items
 
@@ -403,70 +437,47 @@ def _contribution_track(track: str) -> ContributionTrack:
     )
 
 
+from app.services.user_lookup import batch_get_user_docs
+
+
+def _format_attendee_profile(uid: str, udata: Dict[str, Any], *, default_name: str = "Club Member") -> Dict[str, Any]:
+    return {
+        "id": uid,
+        "full_name": udata.get("full_name") or default_name,
+        "email": udata.get("email") or "",
+        "avatar_url": udata.get("avatar_url"),
+        "batch_year": udata.get("batch_year"),
+        "tier": udata.get("tier") or "beginner",
+        "role_label": udata.get("role_label"),
+        "bio": udata.get("bio"),
+        "points": (udata.get("points") or {}).get("total", 0),
+    }
+
+
+def _batch_hydrate_profiles(uids: Any, *, default_name: str = "Club Member") -> Dict[str, Dict[str, Any]]:
+    raw_docs = batch_get_user_docs(db, uids)
+    return {
+        uid: _format_attendee_profile(uid, udata, default_name=default_name)
+        for uid, udata in raw_docs.items()
+    }
+
+
 def _hydrate_single_registration_profiles(r_dict: Dict[str, Any]) -> Dict[str, Any]:
     uid = r_dict.get("user_id") or ""
     member_uids = r_dict.get("member_uids") or ([uid] if uid else [])
     target_uids = list({uid, *member_uids} - {""})
 
-    profiles: Dict[str, Any] = {}
-    if target_uids:
-        try:
-            refs = [db.collection(USERS_COLLECTION).document(u) for u in target_uids]
-            snaps = db.get_all(refs)
-            for snap in snaps:
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    u = snap.id
-                    profiles[u] = {
-                        "id": u,
-                        "full_name": udata.get("full_name") or "Club Member",
-                        "email": udata.get("email") or "",
-                        "avatar_url": udata.get("avatar_url"),
-                        "batch_year": udata.get("batch_year"),
-                        "tier": udata.get("tier") or "beginner",
-                        "role_label": udata.get("role_label"),
-                        "bio": udata.get("bio"),
-                        "points": (udata.get("points") or {}).get("total", 0),
-                    }
-        except Exception:
-            pass
-
-        for u in target_uids:
-            if u not in profiles:
-                try:
-                    snap = db.collection(USERS_COLLECTION).document(u).get()
-                    if snap.exists:
-                        udata = snap.to_dict() or {}
-                        profiles[u] = {
-                            "id": u,
-                            "full_name": udata.get("full_name") or "Club Member",
-                            "email": udata.get("email") or "",
-                            "avatar_url": udata.get("avatar_url"),
-                            "batch_year": udata.get("batch_year"),
-                            "tier": udata.get("tier") or "beginner",
-                            "role_label": udata.get("role_label"),
-                            "bio": udata.get("bio"),
-                            "points": (udata.get("points") or {}).get("total", 0),
-                        }
-                    else:
-                        matches = list(db.collection(USERS_COLLECTION).where("email", "==", u).limit(1).stream())
-                        if not matches:
-                            matches = list(db.collection(USERS_COLLECTION).where("firebase_uid", "==", u).limit(1).stream())
-                        if matches:
-                            udata = matches[0].to_dict() or {}
-                            profiles[u] = {
-                                "id": u,
-                                "full_name": udata.get("full_name") or "Club Member",
-                                "email": udata.get("email") or "",
-                                "avatar_url": udata.get("avatar_url"),
-                                "batch_year": udata.get("batch_year"),
-                                "tier": udata.get("tier") or "beginner",
-                                "role_label": udata.get("role_label"),
-                                "bio": udata.get("bio"),
-                                "points": (udata.get("points") or {}).get("total", 0),
-                            }
-                except Exception:
-                    pass
+    profiles: Dict[str, Any] = _batch_hydrate_profiles(target_uids) if target_uids else {}
+    for u in target_uids:
+        if u not in profiles:
+            try:
+                matches = list(db.collection(USERS_COLLECTION).where("email", "==", u).limit(1).stream())
+                if not matches:
+                    matches = list(db.collection(USERS_COLLECTION).where("firebase_uid", "==", u).limit(1).stream())
+                if matches:
+                    profiles[u] = _format_attendee_profile(u, matches[0].to_dict() or {})
+            except Exception:
+                pass
 
     r_dict["user_profile"] = profiles.get(uid)
     r_dict["member_profiles"] = [
@@ -546,44 +557,13 @@ def _check_matrix_access(
 def _sync_user_points(db_client: Any, user_id: str) -> None:
     """Rebuild cached users.points projection for user_id after merit awards."""
     try:
-        user_ref = db_client.collection(USERS_COLLECTION).document(user_id)
-        if not getattr(user_ref.get(), "exists", False):
-            return
-        valid_tracks = ("research", "product", "kaggle", "misc")
-        totals = {"total": 0, "research": 0, "product": 0, "kaggle": 0, "misc": 0}
-        documents = (
-            db_client.collection(CONTRIBUTIONS_COLLECTION)
-            .where("user_id", "==", user_id)
-            .where("status", "==", "approved")
-            .stream()
-        )
-        for document in documents:
-            data = document.to_dict() or {}
-            points = data.get("points")
-            if not isinstance(points, int):
-                continue
-            track = data.get("track") if data.get("track") in valid_tracks else "misc"
-            totals["total"] += points
-            totals[track] += points
-
-        user_ref.update({"points": totals, "updated_at": now_iso()})
+        contribution_service.sync_user_points(db_client, user_id)
     except Exception:
         pass
 
 
 
-def _sanitize_csv_cell(value: Any) -> str:
-    """Escape leading formula symbols to protect against CSV formula injection."""
-    if value is None:
-        return ""
-    if isinstance(value, (dict, list)):
-        import json
-        s = json.dumps(value)
-    else:
-        s = str(value)
-    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + s
-    return s
+from app.utils import sanitize_csv_cell as _sanitize_csv_cell
 
 
 

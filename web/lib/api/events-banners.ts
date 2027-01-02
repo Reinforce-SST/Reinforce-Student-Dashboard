@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { BASE, TIMEOUT_MS, ApiError, appCache, request } from "./client";
+import { appCache, request, requestBlob } from "./client";
 import {
   type BannerDocument,
   type EventDocument,
@@ -217,26 +217,13 @@ export const eventsBannersApi = {
       }
     ),
 
-  downloadComprehensiveExportCsv: async (
+  downloadComprehensiveExportCsv: (
     token: string,
     eventId: string,
     onlyCheckedIn = false
   ): Promise<Blob> => {
     const query = onlyCheckedIn ? "?format=csv&only_checked_in=true" : "?format=csv";
-    const res = await fetch(`${BASE}/events/${encodeURIComponent(eventId)}/export/comprehensive${query}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    if (!res.ok) {
-      let detail = `Failed to download CSV (${res.status})`;
-      try {
-        const err = await res.json();
-        if (err.detail) detail = err.detail;
-      } catch {}
-      throw new ApiError(detail, res.status);
-    }
-    return res.blob();
+    return requestBlob(`/events/${encodeURIComponent(eventId)}/export/comprehensive${query}`, token);
   },
 
   getComprehensiveExportJson: (
@@ -420,59 +407,17 @@ export const eventsBannersApi = {
     return res;
   },
 
-  adminUploadBannerMedia: async (token: string, file: File): Promise<{ url: string }> => {
+  adminUploadBannerMedia: (token: string, file: File): Promise<{ url: string }> => {
     const formData = new FormData();
     formData.append("file", file);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    try {
-      const response = await fetch(`${BASE}/banners/media`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new ApiError(typeof body?.detail === "string" ? body.detail : `Image upload failed (${response.status}).`, response.status);
-      }
-      return response.json() as Promise<{ url: string }>;
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        throw new ApiError("Image upload timed out. Try again.", 504);
-      }
-      throw error;
-    } finally {
-      clearTimeout(timer);
-    }
+    return request<{ url: string }>("/banners/media", token, { method: "POST", body: formData });
   },
 
   /* ----------------------------------------------------------- Admin APIs */
-  adminUploadEventMedia: async (token: string, file: File): Promise<{ url: string }> => {
+  adminUploadEventMedia: (token: string, file: File): Promise<{ url: string }> => {
     const formData = new FormData();
     formData.append("file", file);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    try {
-      const response = await fetch(`${BASE}/events/media`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new ApiError(typeof body?.detail === "string" ? body.detail : `Image upload failed (${response.status}).`, response.status);
-      }
-      return response.json() as Promise<{ url: string }>;
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        throw new ApiError("Image upload timed out. Try again.", 504);
-      }
-      throw error;
-    } finally {
-      clearTimeout(timer);
-    }
+    return request<{ url: string }>("/events/media", token, { method: "POST", body: formData });
   },
 
   adminCreateEvent: async (token: string, payload: Record<string, unknown>) => {
@@ -505,30 +450,17 @@ export const eventsBannersApi = {
   getEventRegistrations: (token: string, eventId: string) =>
     request<EventRegistration[]>(`/events/${encodeURIComponent(eventId)}/registrations`, token),
 
-  adminDownloadAttendanceCsv: async (
+  adminDownloadAttendanceCsv: (
     token: string,
     eventId: string,
     status?: string
   ): Promise<Blob> => {
     const query = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
-    const res = await fetch(`${BASE}/events/${encodeURIComponent(eventId)}/registrations/csv${query}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    if (!res.ok) {
-      let detail = `Failed to download CSV (${res.status})`;
-      try {
-        const err = await res.json();
-        if (err.detail) detail = err.detail;
-      } catch {}
-      throw new ApiError(detail, res.status);
-    }
-    return res.blob();
+    return requestBlob(`/events/${encodeURIComponent(eventId)}/registrations/csv${query}`, token);
   },
 
   adminGetEventRegistrations: (token: string, eventId: string) =>
-    request<EventRegistration[]>(`/events/${encodeURIComponent(eventId)}/registrations`, token),
+    eventsBannersApi.getEventRegistrations(token, eventId),
 
   adminUpdateRegistrationAttendance: (
     token: string,

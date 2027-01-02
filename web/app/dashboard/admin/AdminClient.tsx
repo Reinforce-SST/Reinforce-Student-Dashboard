@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useMember } from "@/lib/useMember";
 import { api, type StudentProfile, type EventSummaryItem } from "@/lib/api";
+import { readImagePreview } from "@/lib/imageUpload";
 import { toISTInputString, parseDateOrIST } from "@/lib/eventsData";
 import { getBannerPresentation, isBannerDestination } from "@/lib/dashboardData";
 import MemberIcon from "@/components/dashboard/MemberIcon";
@@ -264,12 +265,6 @@ export default function AdminClient({ initialTab }: { initialTab?: AdminTab } = 
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      setBannerFile(null);
-      setBannerFilePreview(null);
-      setSubmitError("Image file size exceeds 5MB limit.");
-      return;
-    }
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
       setBannerFile(null);
       setBannerFilePreview(null);
@@ -277,16 +272,18 @@ export default function AdminClient({ initialTab }: { initialTab?: AdminTab } = 
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      setBannerFilePreview(result);
-      setBannerFile(file);
-      setBannerUrl("");
-      setSubmitError(null);
-    };
-    reader.onerror = () => setSubmitError("Could not read this image. Try another file.");
-    reader.readAsDataURL(file);
+    readImagePreview(file)
+      .then((result) => {
+        setBannerFilePreview(result);
+        setBannerFile(file);
+        setBannerUrl("");
+        setSubmitError(null);
+      })
+      .catch((err) => {
+        setBannerFile(null);
+        setBannerFilePreview(null);
+        setSubmitError(err instanceof Error ? err.message : "Could not read this image. Try another file.");
+      });
   };
 
   // Submit 1: Dashboard Featured Banner

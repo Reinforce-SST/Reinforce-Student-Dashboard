@@ -1,5 +1,5 @@
 import type { ContributionRecord } from "./contributionData";
-import type { EventSummaryItem, TicketSummary, InvitationItem } from "./api";
+import { STATUS_LABEL, type EventSummaryItem, type TicketSummary, type InvitationItem } from "./api";
 import { getDashboardEvents } from "./dashboardData";
 
 export type MemberNotification = {
@@ -25,7 +25,7 @@ export function memberUpdates(tickets: TicketSummary[], contributions: Contribut
     if (ticket.status === "open" && (updated === null || created === null || updated <= created)) continue;
     const timestamp = ticket.updated_at || ticket.created_at;
     if (validTime(timestamp) === null) continue;
-    const status = ticket.status === "in_progress" ? "In progress" : ticket.status === "resolved" ? "Resolved" : ticket.status === "closed" ? "Closed" : "Open";
+    const status = STATUS_LABEL[ticket.status] || "Open";
     updates.push({
       key: `ticket:${ticket.id}:${ticket.status}:${timestamp}`,
       title: "Ticket updated",

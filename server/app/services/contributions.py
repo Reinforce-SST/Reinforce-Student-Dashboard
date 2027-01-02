@@ -17,6 +17,8 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from pydantic import ValidationError
+
 from app.schemas.contributions import (
     AdminAwardSPG,
     AdminAwardUser,
@@ -29,7 +31,10 @@ from app.schemas.contributions import (
     LeaderboardEntry,
     SPGAwardResponse,
 )
+from app.services.firebase import run_in_transaction
 from app.services.spgs import SPGRecordInvalid, get_spg
+from app.services.user_lookup import canonical_user_exists
+from app.utils import utcnow
 
 CONTRIBUTIONS_COLLECTION = "contributions"
 USERS_COLLECTION = "users"
@@ -61,21 +66,9 @@ class ContributionError(Exception):
         self.detail = detail
 
 
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
 def user_exists(db: Any, user_id: str) -> bool:
-    """Is there a canonical `users/{uid}` document for this Firebase UID?
-
-    Identity is the Firebase UID throughout: the path parameter, `user_id` on a
-    record, and every SPG member id. Email and Discord alias documents are not recipients.
-    """
-    candidate = (user_id or "").strip()
-    if not candidate:
-        return False
-    snapshot = db.collection(USERS_COLLECTION).document(candidate).get()
-    return bool(getattr(snapshot, "exists", False) and (snapshot.to_dict() or {}).get("id") == candidate)
+    """Is there a canonical `users/{uid}` document for this Firebase UID?"""
+    return canonical_user_exists(db, user_id)
 
 
 def deduplication_key(
@@ -108,17 +101,6 @@ def deduplication_key(
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def run_in_transaction(db: Any, work: Callable[[Any], Any]) -> Any:
-    """Run `work(transaction)` inside a Firestore transaction.
-
-    Injected so tests can supply their own runner; production always uses this.
-    """
-    from google.cloud import firestore as google_firestore
-
-    transaction = db.transaction()
-    return google_firestore.transactional(work)(transaction)
 
 
 def _load(snapshot: Any) -> ContributionRecord:

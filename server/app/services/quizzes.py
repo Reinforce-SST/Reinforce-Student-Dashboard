@@ -58,10 +58,13 @@ from app.schemas.quizzes import (
 from app.services.config import get_settings
 from app.services.contributions import (
     award_user,
-    run_in_transaction,
     sync_user_points,
     user_exists,
 )
+from app.services.firebase import run_in_transaction
+from app.services.user_lookup import batch_get_user_docs
+from app.services.yuvi_client import post_bot_json
+from app.utils import parse_utc, utcnow
 
 QUIZZES_COLLECTION = "quizzes"
 QUIZ_ATTEMPTS_COLLECTION = "quiz_attempts"
@@ -83,20 +86,11 @@ class QuizError(Exception):
         self.detail = detail
 
 
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
 def _parse_iso(value: Any) -> datetime:
-    if isinstance(value, datetime):
-        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if isinstance(value, str):
-        cleaned = value.strip()
-        if cleaned.endswith("Z"):
-            cleaned = cleaned[:-1] + "+00:00"
-        parsed = datetime.fromisoformat(cleaned)
-        return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-    raise QuizError(500, "Quiz timestamp is malformed")
+    parsed = parse_utc(value)
+    if parsed is None:
+        raise QuizError(500, "Quiz timestamp is malformed")
+    return parsed
 
 
 def _slugify(text: str) -> str:
@@ -1272,12 +1266,12 @@ def get_quiz_analytics(
             )
         )
 
-    # Hydrate participant names from canonical user docs
+    # Hydrate participant names from canonical user docs in one batched lookup
+    user_docs_by_uid = batch_get_user_docs(db, (a["user_id"] for a in attempts))
     participants: List[QuizParticipantResult] = []
     for a in attempts:
         uid = a["user_id"]
-        u_snap = db.collection(USERS_COLLECTION).document(uid).get()
-        u_data = u_snap.to_dict() if getattr(u_snap, "exists", False) else {}
+        u_data = user_docs_by_uid.get(uid, {})
         participants.append(
             QuizParticipantResult(
                 user_id=uid,
@@ -1317,22 +1311,13 @@ def get_quiz_analytics(
 
 def _post_yuvi_quiz_announcement(payload: Dict[str, Any]) -> bool:
     settings = get_settings()
-    secret = (settings.bot_internal_secret or "").strip()
-    if not secret:
+    if not (settings.bot_internal_secret or "").strip():
         logger.info("Skipping quiz Discord announcement: BOT_INTERNAL_SECRET not configured")
         return False
-    url = settings.bot_endpoint("/quizzes/announce")
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "X-Internal-Secret": secret,
-        },
-        method="POST",
+    status_code, _ = post_bot_json(
+        "/quizzes/announce", payload, timeout=5.0, settings_obj=settings
     )
-    with urllib.request.urlopen(req, timeout=5.0) as resp:
-        return 200 <= getattr(resp, "status", 200) < 300
+    return 200 <= status_code < 300
 
 
 def announce_quiz_to_discord(

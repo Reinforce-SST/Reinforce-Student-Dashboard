@@ -3,10 +3,11 @@
 Primitives only. Domain models, enums and validators live in their own modules.
 """
 
+from datetime import timezone
 from typing import Annotated, Optional
 from urllib.parse import urlparse
 
-from pydantic import AfterValidator, StringConstraints
+from pydantic import AfterValidator, AwareDatetime, PlainSerializer, StringConstraints
 
 # Trimmed and never blank. Identifiers typed this way are opaque: nothing
 # assumes an email, Firebase UID or Discord snowflake.
@@ -14,6 +15,11 @@ NonBlankStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length
 TitleStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 DescriptionStr = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+]
+UtcDatetime = Annotated[
+    AwareDatetime,
+    AfterValidator(lambda value: value.astimezone(timezone.utc)),
+    PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
 ]
 
 _DANGEROUS_SCHEMES = ("javascript:", "data:", "vbscript:", "file:", "blob:")

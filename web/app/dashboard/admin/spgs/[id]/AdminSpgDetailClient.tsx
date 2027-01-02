@@ -74,23 +74,21 @@ export default function AdminSpgDetailClient({ spgId }: { spgId: string }) {
       setEditRecruiting(Boolean(spgRes.is_recruiting));
       setEditRecruitingRoles((spgRes.recruiting_roles || []).join(", "));
 
-      // Resolve member profiles
+      // Resolve member profiles in one batched call
       if (spgRes?.member_ids?.length) {
-        void Promise.all(
-          spgRes.member_ids.map(async (uid) => {
-            try {
-              const res = await api.getUserProfile(token, uid);
-              if (res) {
-                setMembersMap((prev) => ({
-                  ...prev,
-                  [uid]: { full_name: res.full_name || uid, avatar_url: res.avatar_url || null },
-                }));
-              }
-            } catch {
-              setMembersMap((prev) => ({ ...prev, [uid]: { full_name: uid, avatar_url: null } }));
+        void api.getUserProfilesBatch(token, spgRes.member_ids)
+          .then((batch) => {
+            const nextMap: Record<string, { full_name: string; avatar_url: string | null }> = {};
+            for (const uid of spgRes.member_ids) {
+              const u = batch[uid];
+              nextMap[uid] = {
+                full_name: u?.full_name || uid,
+                avatar_url: u?.avatar_url || null,
+              };
             }
+            setMembersMap((prev) => ({ ...prev, ...nextMap }));
           })
-        );
+          .catch(() => {});
       }
 
       // Fetch reports

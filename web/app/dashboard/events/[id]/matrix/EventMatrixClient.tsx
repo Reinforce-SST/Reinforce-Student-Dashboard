@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMember } from "@/lib/useMember";
 import { api, type EventRegistration } from "@/lib/api";
+import { downloadJson } from "@/lib/download";
 import type {
   EventMatrixResponse,
   CreateMatrixColumnPayload,
@@ -500,17 +501,7 @@ export default function EventMatrixClient({ eventId }: { eventId: string }) {
     setShowExportMenu(false);
     try {
       const jsonData = await api.getComprehensiveExportJson(token, eventId);
-      const blob = new Blob([JSON.stringify(jsonData, null, 2)], {
-        type: "application/json",
-      });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `event-${eventId}-comprehensive.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
+      downloadJson(jsonData, `event-${eventId}-comprehensive.json`);
       showToastNotice("Comprehensive event JSON downloaded.");
     } catch (err) {
       alert({

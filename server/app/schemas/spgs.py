@@ -15,27 +15,17 @@ docs/SPG_WORKFLOW.md. Fields the approval fills (`created_by`, timestamps,
 workflow existed still validate on read.
 """
 
-from datetime import timezone
 from enum import Enum
-from typing import Annotated, List, Optional
+from typing import List, Optional
 
 from pydantic import (
-    AfterValidator,
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
-    PlainSerializer,
     model_validator,
 )
 
-from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr
-
-UtcDatetime = Annotated[
-    AwareDatetime,
-    AfterValidator(lambda value: value.astimezone(timezone.utc)),
-    PlainSerializer(lambda value: value.isoformat(), return_type=str, when_used="json"),
-]
+from app.schemas.common import DescriptionStr, NonBlankStr, TitleStr, UtcDatetime
 
 
 class SPGType(str, Enum):

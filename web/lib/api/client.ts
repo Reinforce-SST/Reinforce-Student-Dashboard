@@ -72,15 +72,14 @@ function combineSignals(timeoutSignal: AbortSignal, callerSignal?: AbortSignal |
   };
 }
 
-async function request<T>(path: string, token?: string | null, init?: RequestInit): Promise<T> {
+async function executeFetch(path: string, token?: string | null, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   const callerSignal = init?.signal;
   const { signal, cleanup } = combineSignals(controller.signal, callerSignal);
 
-  let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, {
+    return await fetch(`${BASE}${path}`, {
       ...init,
       headers: {
         ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
@@ -102,6 +101,11 @@ async function request<T>(path: string, token?: string | null, init?: RequestIni
     clearTimeout(timer);
     cleanup();
   }
+}
+
+async function requestResponse(path: string, token?: string | null, init?: RequestInit): Promise<Response> {
+  const callerSignal = init?.signal;
+  let res = await executeFetch(path, token, init);
 
   if (!res.ok) {
     // If the token expired (401), automatically force-refresh it via Firebase and retry the request once
@@ -113,32 +117,18 @@ async function request<T>(path: string, token?: string | null, init?: RequestIni
           if (auth.currentUser) {
             const freshToken = await auth.currentUser.getIdToken(true);
             if (freshToken && !callerSignal?.aborted) {
-              const retryController = new AbortController();
-              const retryTimer = setTimeout(() => retryController.abort(), TIMEOUT_MS);
-              const retryCombined = combineSignals(retryController.signal, callerSignal);
-              try {
-                const retryRes = await fetch(`${BASE}${path}`, {
-                  ...init,
-                  headers: {
-                    ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-                    Authorization: `Bearer ${freshToken}`,
-                    ...init?.headers,
-                  },
-                  cache: "no-store",
-                  signal: retryCombined.signal,
-                });
-                if (retryRes.ok) {
-                  return parseJsonOrEmpty<T>(retryRes);
-                }
-                res = retryRes;
-              } finally {
-                clearTimeout(retryTimer);
-                retryCombined.cleanup();
+              const retryRes = await executeFetch(path, freshToken, init);
+              if (retryRes.ok) {
+                return retryRes;
               }
+              res = retryRes;
             }
           }
         }
       } catch (retryErr) {
+        if (retryErr instanceof ApiError && retryErr.status === 504) {
+          throw retryErr;
+        }
         if (retryErr instanceof DOMException && retryErr.name === "AbortError") {
           if (callerSignal?.aborted) throw retryErr;
           throw new ApiError("The club server took too long to respond. Try again.", 504);
@@ -163,8 +153,18 @@ async function request<T>(path: string, token?: string | null, init?: RequestIni
     throw new ApiError(detail, res.status);
   }
 
+  return res;
+}
+
+async function request<T>(path: string, token?: string | null, init?: RequestInit): Promise<T> {
+  const res = await requestResponse(path, token, init);
   return parseJsonOrEmpty<T>(res);
 }
 
+async function requestBlob(path: string, token?: string | null, init?: RequestInit): Promise<Blob> {
+  const res = await requestResponse(path, token, init);
+  return res.blob();
+}
 
-export { TIMEOUT_MS, parseJsonOrEmpty, combineSignals, request };
+
+export { TIMEOUT_MS, parseJsonOrEmpty, combineSignals, request, requestBlob };

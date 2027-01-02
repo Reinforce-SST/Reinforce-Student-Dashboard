@@ -43,16 +43,8 @@ class SPGReportError(Exception):
         self.detail = detail
 
 
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def run_in_transaction(db: Any, work: Callable[[Any], Any]) -> Any:
-    """Run `work(transaction)` inside a Firestore transaction."""
-    from google.cloud import firestore as google_firestore
-
-    transaction = db.transaction()
-    return google_firestore.transactional(work)(transaction)
+from app.services.firebase import run_in_transaction
+from app.utils import utcnow
 
 
 def _load(snapshot: Any) -> SPGReportRecord:

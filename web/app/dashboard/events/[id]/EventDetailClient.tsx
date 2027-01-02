@@ -390,19 +390,25 @@ export default function EventDetailClient({ event }: { event: EventDocument }) {
     }
     if (uidsToFetch.size === 0) return;
 
-    uidsToFetch.forEach((uid) => {
-      api.getUserProfile(token, uid)
-        .then((prof) => {
+    let active = true;
+    api.getUserProfilesBatch(token, Array.from(uidsToFetch))
+      .then((batch) => {
+        if (!active) return;
+        const updates: Record<string, { full_name: string; avatar_url?: string }> = {};
+        for (const [uid, prof] of Object.entries(batch)) {
           if (prof?.full_name) {
-            setMemberProfilesMap((prev) => ({
-              ...prev,
-              [uid]: { full_name: prof.full_name, avatar_url: prof.avatar_url || undefined },
-            }));
+            updates[uid] = { full_name: prof.full_name, avatar_url: prof.avatar_url || undefined };
           }
-        })
-        .catch(() => {});
-    });
-  }, [token, myRegistration, memberProfilesMap]);
+        }
+        if (Object.keys(updates).length > 0) {
+          setMemberProfilesMap((prev) => ({ ...prev, ...updates }));
+        }
+      })
+      .catch(() => {});
+
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, myRegistration]);
 
   useEffect(() => {
     setCurrentTime(Date.now());
