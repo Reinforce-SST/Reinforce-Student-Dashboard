@@ -25,7 +25,8 @@ from google.api_core.exceptions import AlreadyExists
 from app.api.security import get_admin_user, get_current_user, get_optional_current_user
 from app.services.discord_link import consume_link, unlink_member
 from app.services.firebase import db, upload_file_to_storage
-from app.services.images import ImageRejected, read_image
+from app.services.images import ImageRejected, read_image, upload_validated_image
+from app.services.yuvi_client import is_bot_configured, post_bot_json
 from app.services.config import get_settings
 from app.schemas.users import (
     AdminBulkResolveEmailsRequest,
@@ -527,20 +528,14 @@ def unlink_discord(current_user: dict = Depends(get_current_user)):
     updated_doc = firestore.transactional(unlink_member)(db.transaction(), db, current_user)
     invalidate_users_cache()
 
-    if old_discord_id.isdigit() and settings.yuvi_bot_url and settings.bot_internal_secret:
+    if old_discord_id.isdigit() and is_bot_configured(settings):
         try:
-            bot_url = settings.bot_endpoint("/internal/unlink-discord")
-            req = urllib.request.Request(
-                bot_url,
-                data=json.dumps({"discord_id": old_discord_id}).encode("utf-8"),
-                headers={
-                    "Content-Type": "application/json",
-                    "X-Internal-Secret": settings.bot_internal_secret,
-                },
-                method="POST",
+            post_bot_json(
+                "/internal/unlink-discord",
+                {"discord_id": old_discord_id},
+                timeout=5.0,
+                settings_obj=settings,
             )
-            with urllib.request.urlopen(req, timeout=5.0):
-                pass
         except Exception as exc:
             logger.warning("Failed to notify YUVI to revoke Discord roles for uid=%s: %s", uid, type(exc).__name__)
 
@@ -558,16 +553,12 @@ def upload_avatar(
 ):
     """Upload custom avatar image to storage and update profile."""
     uid = current_user["uid"]
-    try:
-        payload, extension = read_image(file.file, file.content_type)
-    except ImageRejected as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    destination_path = f"users/{uid}/avatars/{uuid.uuid4().hex}.{extension}"
-    try:
-        avatar_url = upload_file_to_storage(io.BytesIO(payload), destination_path, file.content_type, shareable=True)
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Image storage is unavailable. Try again later.") from exc
+    avatar_url = upload_validated_image(
+        file.file,
+        file.content_type,
+        f"users/{uid}/avatars",
+        uploader=upload_file_to_storage,
+    )
 
     db.collection(USERS_COLLECTION).document(uid).set({
         "avatar_url": avatar_url,

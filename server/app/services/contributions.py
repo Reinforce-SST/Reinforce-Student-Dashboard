@@ -33,6 +33,7 @@ from app.schemas.contributions import (
 )
 from app.services.firebase import run_in_transaction
 from app.services.spgs import SPGRecordInvalid, get_spg
+from app.services.user_lookup import canonical_user_exists
 from app.utils import utcnow
 
 CONTRIBUTIONS_COLLECTION = "contributions"
@@ -66,16 +67,8 @@ class ContributionError(Exception):
 
 
 def user_exists(db: Any, user_id: str) -> bool:
-    """Is there a canonical `users/{uid}` document for this Firebase UID?
-
-    Identity is the Firebase UID throughout: the path parameter, `user_id` on a
-    record, and every SPG member id. Email and Discord alias documents are not recipients.
-    """
-    candidate = (user_id or "").strip()
-    if not candidate:
-        return False
-    snapshot = db.collection(USERS_COLLECTION).document(candidate).get()
-    return bool(getattr(snapshot, "exists", False) and (snapshot.to_dict() or {}).get("id") == candidate)
+    """Is there a canonical `users/{uid}` document for this Firebase UID?"""
+    return canonical_user_exists(db, user_id)
 
 
 def deduplication_key(

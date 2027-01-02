@@ -1,6 +1,10 @@
 """Shared validation for public profile and event images."""
 
-from typing import Any
+import io
+import uuid
+from typing import Any, Callable, Optional
+
+from fastapi import HTTPException
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 IMAGE_EXTENSIONS = {
@@ -34,3 +38,30 @@ def read_image(file_obj: Any, content_type: str | None) -> tuple[bytes, str]:
     if not valid:
         raise ImageRejected("The file contents do not match its image type.")
     return payload, extension
+
+
+def upload_validated_image(
+    file_obj: Any,
+    content_type: Optional[str],
+    destination_prefix: str,
+    *,
+    uploader: Callable[..., str],
+    unavailable_detail: str = "Image storage is unavailable. Try again later.",
+) -> str:
+    """Validate an uploaded image and persist it to Firebase Storage as a shareable asset."""
+    try:
+        payload, extension = read_image(file_obj, content_type)
+    except ImageRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    destination_path = f"{destination_prefix.rstrip('/')}/{uuid.uuid4().hex}.{extension}"
+    normalized_type = f"image/{'jpeg' if extension == 'jpg' else extension}"
+    try:
+        return uploader(
+            io.BytesIO(payload),
+            destination_path,
+            normalized_type,
+            shareable=True,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=unavailable_detail) from exc

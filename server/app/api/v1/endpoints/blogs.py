@@ -14,7 +14,7 @@ from app.api.security import (
 )
 from app.utils import is_admin_user, iso_str, now_iso, slugify
 from app.services.firebase import db, upload_file_to_storage
-from app.services.images import ImageRejected, read_image
+from app.services.images import ImageRejected, read_image, upload_validated_image
 from app.services import contributions as contribution_service
 from app.schemas.blogs import (
     paper_matches_kind,
@@ -267,26 +267,13 @@ def upload_blog_image(
     file: UploadFile = File(...),
     user: dict = Depends(get_current_user),
 ):
-    try:
-        payload, extension = read_image(file.file, file.content_type)
-    except ImageRejected as error:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from None
-
-    import io as _io
-    media_type = (file.content_type or "").split(";", 1)[0].strip().lower()
-    destination_path = f"blogs/images/{user['uid']}/{uuid.uuid4().hex}.{extension}"
-    try:
-        public_url = upload_file_to_storage(
-            file_obj=_io.BytesIO(payload),
-            destination_path=destination_path,
-            content_type=media_type,
-            shareable=True,
-        )
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Failed to store uploaded image.",
-        )
+    public_url = upload_validated_image(
+        file.file,
+        file.content_type,
+        f"blogs/images/{user['uid']}",
+        uploader=upload_file_to_storage,
+        unavailable_detail="Failed to store uploaded image.",
+    )
     return {"url": public_url}
 
 

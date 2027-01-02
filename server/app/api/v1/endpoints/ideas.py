@@ -19,6 +19,7 @@ from app.api.security import (
 )
 from app.utils import is_admin_user, iso_str, now_iso
 from app.services.firebase import db
+from app.services.user_lookup import batch_get_user_docs
 from app.services import contributions as contribution_service
 from app.schemas.ideas import (
     CreatorProfile,
@@ -264,11 +265,35 @@ def _populate_creator_profiles(items: List[IdeaSummary]) -> None:
     uids = list({item.created_by_uid for item in items if item.created_by_uid})
     if not uids:
         return
+    docs_by_uid = batch_get_user_docs(db, uids)
     profiles_by_uid: Dict[str, CreatorProfile] = {}
     for uid in uids:
-        p = _fetch_creator_profile(uid)
-        if p:
-            profiles_by_uid[uid] = p
+        u_data = docs_by_uid.get(uid)
+        if u_data is not None:
+            name = (
+                u_data.get("full_name")
+                or u_data.get("display_name")
+                or u_data.get("name")
+                or "Club Member"
+            )
+            avatar = (
+                u_data.get("avatar_url")
+                or u_data.get("photo_url")
+                or u_data.get("avatar")
+            )
+            profiles_by_uid[uid] = CreatorProfile(
+                uid=uid,
+                full_name=name,
+                display_name=u_data.get("display_name"),
+                avatar_url=avatar,
+                email=None,
+                batch=str(u_data.get("batch_year") or u_data.get("batch") or ""),
+                track=u_data.get("track"),
+            )
+        else:
+            p = _fetch_creator_profile(uid)
+            if p:
+                profiles_by_uid[uid] = p
 
     for item in items:
         if item.created_by_uid in profiles_by_uid:

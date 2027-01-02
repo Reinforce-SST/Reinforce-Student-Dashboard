@@ -27,6 +27,7 @@ from app.utils import is_admin_user, iso_str, now_iso
 from app.services.firebase import db
 from app.services.discord_link import linked_discord_id
 from app.services.config import get_settings
+from app.services.yuvi_client import is_bot_configured, post_bot_json
 from app.services import spgs as spg_service, uploads
 from app.schemas.spgs import SPGCreate, SPGTrack, SPGType, SPGVisibility
 from app.schemas.tickets import (
@@ -115,7 +116,7 @@ def _sync_bot_ticket_status(
     """Best-effort notify YUVI bot to archive/lock or unarchive/unlock the linked Discord thread."""
     discord_meta = ticket_data.get("discord_meta") or {}
     thread_id = discord_meta.get("thread_id") or ticket_data.get("thread_id")
-    if not thread_id or not (settings.yuvi_bot_url and settings.bot_internal_secret):
+    if not thread_id or not is_bot_configured(settings):
         return
     payload = {
         "ticket_id": ticket_id,
@@ -124,14 +125,7 @@ def _sync_bot_ticket_status(
         "reason": reason,
     }
     try:
-        req = urllib.request.Request(
-            _bot_endpoint("/tickets/status-sync"),
-            data=json.dumps(payload).encode("utf-8"),
-            headers=_bot_headers(),
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=5.0):
-            pass
+        post_bot_json("/tickets/status-sync", payload, timeout=5.0, settings_obj=settings)
     except Exception as exc:
         logger.warning(
             "Discord status sync failed for ticket %s (status=%s): %s",
@@ -725,7 +719,7 @@ def create_ticket(
     ticket_ref.set(ticket_doc)
 
     # Dispatch to YUVI Discord bot if configured to open a private Discord thread
-    if settings.yuvi_bot_url and settings.bot_internal_secret:
+    if is_bot_configured(settings):
         bot_payload = {
             "ticket_id": ticket_id,
             "category": ticket_in.category.value,
@@ -734,17 +728,12 @@ def create_ticket(
             "fields": validated_fields,
         }
         try:
-            req = urllib.request.Request(
-                _bot_endpoint("/tickets/create-thread"),
-                data=json.dumps(bot_payload).encode("utf-8"),
-                headers=_bot_headers(),
-                method="POST",
+            _, res_data = post_bot_json(
+                "/tickets/create-thread", bot_payload, timeout=5.0, settings_obj=settings
             )
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
-                res_data = json.loads(resp.read().decode("utf-8"))
-                if res_data.get("discord_meta"):
-                    ticket_doc["discord_meta"] = res_data["discord_meta"]
-                    ticket_ref.update({"discord_meta": res_data["discord_meta"]})
+            if res_data.get("discord_meta"):
+                ticket_doc["discord_meta"] = res_data["discord_meta"]
+                ticket_ref.update({"discord_meta": res_data["discord_meta"]})
         except Exception as exc:
             # Keep the dashboard ticket, but make Discord delivery failures visible.
             logger.warning("Discord thread creation failed for ticket %s: %s", ticket_id, type(exc).__name__)
@@ -759,14 +748,7 @@ def create_ticket(
             "ticket_url": f"{settings.frontend_url.rstrip('/')}/dashboard/tickets/{ticket_id}",
         }
         try:
-            notify_req = urllib.request.Request(
-                _bot_endpoint("/tickets/notify-admin"),
-                data=json.dumps(notify_payload).encode("utf-8"),
-                headers=_bot_headers(),
-                method="POST",
-            )
-            with urllib.request.urlopen(notify_req, timeout=5.0):
-                pass
+            post_bot_json("/tickets/notify-admin", notify_payload, timeout=5.0, settings_obj=settings)
         except Exception as exc:
             logger.warning("Admin ticket notification failed for ticket %s: %s", ticket_id, type(exc).__name__)
 
@@ -886,14 +868,10 @@ def post_ticket_message(
         }
         target_url = _bot_endpoint("/tickets/relay-message")
         try:
-            req = urllib.request.Request(
-                target_url,
-                data=json.dumps(relay_payload).encode("utf-8"),
-                headers=_bot_headers(),
-                method="POST",
+            status_code, _ = post_bot_json(
+                "/tickets/relay-message", relay_payload, timeout=5.0, settings_obj=settings
             )
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
-                logger.info("Discord message relayed for ticket %s (status=%s)", ticket_id, resp.status)
+            logger.info("Discord message relayed for ticket %s (status=%s)", ticket_id, status_code)
         except Exception as exc:
             err_body = ""
             if hasattr(exc, "read"):
