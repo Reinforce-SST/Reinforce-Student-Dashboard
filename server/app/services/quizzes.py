@@ -659,7 +659,12 @@ def delete_quiz(
 
 
 def list_quizzes_for_user(
-    db: Any, *, user_id: str, is_admin: bool = False, now: Optional[datetime] = None
+    db: Any,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    now: Optional[datetime] = None,
+    runner: Optional[Callable[[Any, Callable[[Any], Any]], Any]] = None,
 ) -> List[QuizSummary]:
     current = now or utcnow()
     attempts_by_quiz: Dict[str, Dict[str, Any]] = {}
@@ -681,9 +686,26 @@ def list_quizzes_for_user(
             continue
         if data.get("admin_only", False) and not is_admin:
             continue
-        summaries.append(
-            _to_quiz_summary(data, attempt=attempts_by_quiz.get(data["id"]), now=current)
-        )
+        attempt = attempts_by_quiz.get(data["id"])
+        if attempt is not None:
+            attempt_ref = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt["id"])
+            attempt = _finalize_expired_attempt_if_needed(
+                db,
+                quiz_doc=data,
+                attempt_ref=attempt_ref,
+                attempt=attempt,
+                current=current,
+                runner=runner,
+            )
+            attempt = _ensure_quiz_merit_awarded(
+                db,
+                quiz_doc=data,
+                attempt_ref=attempt_ref,
+                attempt=attempt,
+                current=current,
+                runner=runner,
+            )
+        summaries.append(_to_quiz_summary(data, attempt=attempt, now=current))
 
     # Sort: live first, then upcoming (soonest first), then ended (most recent week first)
     phase_rank = {"live": 0, "upcoming": 1, "ended": 2, "draft": 3, "archived": 4}
@@ -858,6 +880,21 @@ def start_attempt(
         return new_attempt
 
     attempt = (runner or run_in_transaction)(db, work)
+    # If a resumed in-progress attempt has already expired, finalize it now rather
+    # than returning a dead timer to the client.
+    if attempt.get("status") == QuizAttemptStatus.IN_PROGRESS.value and _is_attempt_expired(
+        quiz_doc, attempt, current
+    ):
+        _finalize_expired_attempt_if_needed(
+            db,
+            quiz_doc=quiz_doc,
+            attempt_ref=attempt_ref,
+            attempt=attempt,
+            current=current,
+            runner=runner,
+        )
+        raise QuizError(409, "You have already completed this quiz.")
+
     ordered_public = [
         QuizQuestionPublic(id=q["id"], prompt=q["prompt"], options=list(q["options"]))
         for q in _ordered_questions(quiz_doc, attempt)
@@ -1169,9 +1206,37 @@ def submit_attempt(
     )
 
 
-def get_quiz_analytics(db: Any, *, quiz_id: str) -> QuizAnalyticsResponse:
+def get_quiz_analytics(
+    db: Any,
+    *,
+    quiz_id: str,
+    now: Optional[datetime] = None,
+    runner: Optional[Callable[[Any, Callable[[Any], Any]], Any]] = None,
+) -> QuizAnalyticsResponse:
+    current = now or utcnow()
     quiz_doc = _load_quiz(db, quiz_id)
-    attempts = _quiz_attempts(db, quiz_id)
+    raw_attempts = _quiz_attempts(db, quiz_id)
+    attempts: List[Dict[str, Any]] = []
+    for a in raw_attempts:
+        attempt_id = a.get("id") or f"{quiz_id}_{a['user_id']}"
+        attempt_ref = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt_id)
+        a = _finalize_expired_attempt_if_needed(
+            db,
+            quiz_doc=quiz_doc,
+            attempt_ref=attempt_ref,
+            attempt=a,
+            current=current,
+            runner=runner,
+        )
+        a = _ensure_quiz_merit_awarded(
+            db,
+            quiz_doc=quiz_doc,
+            attempt_ref=attempt_ref,
+            attempt=a,
+            current=current,
+            runner=runner,
+        )
+        attempts.append(a)
     questions = list(quiz_doc.get("questions") or [])
 
     submitted = [
@@ -1363,3 +1428,87 @@ def check_and_announce_live_quizzes(
         except Exception as exc:
             logger.warning("Failed to announce live quiz %s: %s", data["id"], exc)
     return announced_ids
+
+
+def finalize_expired_quiz_attempts(
+    db: Any,
+    *,
+    now: Optional[datetime] = None,
+    runner: Optional[Callable[[Any, Callable[[Any], Any]], Any]] = None,
+) -> List[str]:
+    """Scheduled server-side sweep that finalizes expired in-progress quiz attempts
+    from saved answers and heals any submitted attempts whose merit award failed."""
+    current = now or utcnow()
+    quiz_cache: Dict[str, Optional[Dict[str, Any]]] = {}
+    finalized_ids: List[str] = []
+
+    def _get_quiz_cached(quiz_id: str) -> Optional[Dict[str, Any]]:
+        if quiz_id not in quiz_cache:
+            snap = db.collection(QUIZZES_COLLECTION).document(quiz_id).get()
+            if getattr(snap, "exists", False):
+                qdata = snap.to_dict() or {}
+                qdata.setdefault("id", quiz_id)
+                quiz_cache[quiz_id] = qdata
+            else:
+                quiz_cache[quiz_id] = None
+        return quiz_cache[quiz_id]
+
+    # 1. Finalize any expired in_progress attempts regardless of student activity
+    for snap in (
+        db.collection(QUIZ_ATTEMPTS_COLLECTION)
+        .where("status", "==", QuizAttemptStatus.IN_PROGRESS.value)
+        .stream()
+    ):
+        attempt = snap.to_dict() or {}
+        attempt.setdefault("id", snap.id)
+        quiz_id = attempt.get("quiz_id")
+        if not quiz_id:
+            continue
+        quiz_doc = _get_quiz_cached(quiz_id)
+        if not quiz_doc or not _is_attempt_expired(quiz_doc, attempt, current):
+            continue
+        try:
+            attempt_ref = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt["id"])
+            updated = _finalize_expired_attempt_if_needed(
+                db,
+                quiz_doc=quiz_doc,
+                attempt_ref=attempt_ref,
+                attempt=attempt,
+                current=current,
+                runner=runner,
+            )
+            if updated.get("status") == QuizAttemptStatus.SUBMITTED.value:
+                finalized_ids.append(attempt["id"])
+        except Exception as exc:
+            logger.warning("Failed to finalize expired quiz attempt %s: %s", attempt["id"], exc)
+
+    # 2. Recover any submitted attempts whose merit award previously failed
+    for snap in (
+        db.collection(QUIZ_ATTEMPTS_COLLECTION)
+        .where("status", "==", QuizAttemptStatus.SUBMITTED.value)
+        .stream()
+    ):
+        attempt = snap.to_dict() or {}
+        attempt.setdefault("id", snap.id)
+        if attempt.get("contribution_id") or int(attempt.get("points_awarded") or 0) <= 0:
+            continue
+        quiz_id = attempt.get("quiz_id")
+        if not quiz_id:
+            continue
+        quiz_doc = _get_quiz_cached(quiz_id)
+        if not quiz_doc:
+            continue
+        try:
+            attempt_ref = db.collection(QUIZ_ATTEMPTS_COLLECTION).document(attempt["id"])
+            _ensure_quiz_merit_awarded(
+                db,
+                quiz_doc=quiz_doc,
+                attempt_ref=attempt_ref,
+                attempt=attempt,
+                current=current,
+                runner=runner,
+            )
+        except Exception as exc:
+            logger.warning("Failed to recover merit award for quiz attempt %s: %s", attempt["id"], exc)
+
+    return finalized_ids

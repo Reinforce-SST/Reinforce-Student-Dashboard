@@ -533,6 +533,97 @@ class TestWeeklyQuizzes(unittest.TestCase):
         self.assertTrue(after_grace.answers_revealed)
         self.assertIsNotNone(after_grace.review)
 
+    def test_background_sweep_finalizes_abandoned_expired_attempts_and_awards_merit(self):
+        quiz = self._create_live_quiz(time_limit_minutes=5)
+        quiz_service.start_attempt(
+            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now, runner=_run_tx
+        )
+        quiz_service.save_progress(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            answers={"q_1": 1},  # 1 correct answer
+            now=self.now + timedelta(minutes=1),
+            runner=_run_tx,
+        )
+
+        # Before expiry, sweep does NOT touch the active attempt
+        early = quiz_service.finalize_expired_quiz_attempts(
+            self.db, now=self.now + timedelta(minutes=3), runner=_run_tx
+        )
+        self.assertEqual(early, [])
+
+        # Student closes browser and never returns; after expiry + grace, sweep finalizes it
+        after_expiry = self.now + timedelta(minutes=6)
+        finalized = quiz_service.finalize_expired_quiz_attempts(
+            self.db, now=after_expiry, runner=_run_tx
+        )
+        self.assertEqual(finalized, [f"{quiz.id}_student-1"])
+
+        stored = self.db.collection("quiz_attempts").document(f"{quiz.id}_student-1").get().to_dict()
+        self.assertEqual(stored["status"], "submitted")
+        self.assertEqual(stored["score"], 1)
+        self.assertEqual(stored["points_awarded"], quiz.points_per_question)
+        self.assertIsNotNone(stored["contribution_id"])
+
+        # Re-running the sweep is a no-op
+        second_sweep = quiz_service.finalize_expired_quiz_attempts(
+            self.db, now=after_expiry + timedelta(minutes=1), runner=_run_tx
+        )
+        self.assertEqual(second_sweep, [])
+
+    def test_background_sweep_recovers_stranded_merit_award(self):
+        from unittest.mock import patch
+
+        quiz = self._create_live_quiz()
+        quiz_service.start_attempt(
+            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now, runner=_run_tx
+        )
+        with patch.object(quiz_service, "award_user", side_effect=RuntimeError("transient")):
+            with self.assertRaises(RuntimeError):
+                quiz_service.submit_attempt(
+                    self.db,
+                    quiz_id=quiz.id,
+                    user_id="student-1",
+                    answers={"q_1": 1},
+                    now=self.now + timedelta(minutes=1),
+                    runner=_run_tx,
+                )
+
+        # Student never retries; background sweep heals the missing merit award
+        quiz_service.finalize_expired_quiz_attempts(
+            self.db, now=self.now + timedelta(minutes=2), runner=_run_tx
+        )
+        stored = self.db.collection("quiz_attempts").document(f"{quiz.id}_student-1").get().to_dict()
+        self.assertIsNotNone(stored["contribution_id"])
+
+    def test_analytics_finalizes_expired_attempts_immediately(self):
+        quiz = self._create_live_quiz(time_limit_minutes=5)
+        quiz_service.start_attempt(
+            self.db, quiz_id=quiz.id, user_id="student-1", now=self.now, runner=_run_tx
+        )
+        quiz_service.save_progress(
+            self.db,
+            quiz_id=quiz.id,
+            user_id="student-1",
+            answers={"q_1": 1},
+            now=self.now + timedelta(minutes=1),
+            runner=_run_tx,
+        )
+
+        # Admin checks analytics right after timer expires (before background sweep)
+        analytics = quiz_service.get_quiz_analytics(
+            self.db,
+            quiz_id=quiz.id,
+            now=self.now + timedelta(minutes=6),
+            runner=_run_tx,
+        )
+        self.assertEqual(analytics.total_attempts, 1)
+        self.assertEqual(analytics.submitted_attempts, 1)
+        self.assertEqual(analytics.average_score, 1.0)
+        self.assertEqual(analytics.participants[0].status, "submitted")
+        self.assertEqual(analytics.participants[0].points_awarded, quiz.points_per_question)
+
 
 if __name__ == "__main__":
     unittest.main()

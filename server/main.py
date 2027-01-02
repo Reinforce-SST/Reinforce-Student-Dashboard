@@ -22,26 +22,34 @@ from app.api.v1.endpoints import (
     quizzes,
 )
 from app.services.firebase import get_db
-from app.services.quizzes import check_and_announce_live_quizzes
+from app.services.quizzes import (
+    check_and_announce_live_quizzes,
+    finalize_expired_quiz_attempts,
+)
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
 
 
-async def _quiz_announcement_loop() -> None:
-    """Periodically announce scheduled weekly quizzes once their start time arrives."""
+async def _quiz_background_loop() -> None:
+    """Periodically announce live weekly quizzes and finalize expired attempts."""
     while True:
         try:
             db = get_db()
             await asyncio.to_thread(check_and_announce_live_quizzes, db)
         except Exception as exc:
             logger.debug("Quiz announcement poll skipped: %s", exc)
+        try:
+            db = get_db()
+            await asyncio.to_thread(finalize_expired_quiz_attempts, db)
+        except Exception as exc:
+            logger.debug("Quiz expiry finalization sweep skipped: %s", exc)
         await asyncio.sleep(60)
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    task = asyncio.create_task(_quiz_announcement_loop())
+    task = asyncio.create_task(_quiz_background_loop())
     try:
         yield
     finally:
