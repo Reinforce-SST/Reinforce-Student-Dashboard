@@ -1,5 +1,3 @@
-import asyncio
-from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -21,50 +19,17 @@ from app.api.v1.endpoints import (
     invitations,
     quizzes,
 )
-from app.services.firebase import get_db
-from app.services.quizzes import (
-    check_and_announce_live_quizzes,
-    finalize_expired_quiz_attempts,
-)
+from app.services.scheduler import app_lifespan
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
-
-
-async def _quiz_background_loop() -> None:
-    """Periodically announce live weekly quizzes and finalize expired attempts."""
-    while True:
-        try:
-            db = get_db()
-            await asyncio.to_thread(check_and_announce_live_quizzes, db)
-        except Exception as exc:
-            logger.debug("Quiz announcement poll skipped: %s", exc)
-        try:
-            db = get_db()
-            await asyncio.to_thread(finalize_expired_quiz_attempts, db)
-        except Exception as exc:
-            logger.debug("Quiz expiry finalization sweep skipped: %s", exc)
-        await asyncio.sleep(60)
-
-
-@asynccontextmanager
-async def _lifespan(_app: FastAPI):
-    task = asyncio.create_task(_quiz_background_loop())
-    try:
-        yield
-    finally:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
 
 
 app = FastAPI(
     docs_url="/docs" if settings.docs_enabled else None,
     redoc_url="/redoc" if settings.docs_enabled else None,
     openapi_url="/openapi.json" if settings.docs_enabled else None,
-    lifespan=_lifespan,
+    lifespan=app_lifespan,
 )
 
 

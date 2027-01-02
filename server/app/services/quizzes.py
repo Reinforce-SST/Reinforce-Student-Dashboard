@@ -978,7 +978,8 @@ def _ensure_quiz_merit_awarded(
     )
     updated = dict(attempt)
     updated["contribution_id"] = record.id
-    attempt_ref.set({"contribution_id": record.id}, merge=True)
+    updated["merit_pending"] = False
+    attempt_ref.set({"contribution_id": record.id, "merit_pending": False}, merge=True)
     sync_user_points(db, user_id)
     return updated
 
@@ -1023,6 +1024,7 @@ def _finalize_expired_attempt_if_needed(
             "max_score": len(questions),
             "points_awarded": points_awarded,
             "contribution_id": None,
+            "merit_pending": points_awarded > 0,
             "started_at": existing.get("started_at", current.isoformat()),
             "expires_at": existing.get("expires_at"),
             "submitted_at": existing.get("expires_at") or quiz_doc["ends_at"],
@@ -1151,6 +1153,7 @@ def submit_attempt(
                     "max_score": len(questions),
                     "points_awarded": saved_points,
                     "contribution_id": None,
+                    "merit_pending": saved_points > 0,
                     "started_at": existing.get("started_at", current.isoformat()),
                     "expires_at": existing.get("expires_at"),
                     "submitted_at": existing.get("expires_at") or quiz_doc["ends_at"],
@@ -1179,6 +1182,7 @@ def submit_attempt(
             "max_score": len(questions),
             "points_awarded": points_awarded,
             "contribution_id": None,
+            "merit_pending": points_awarded > 0,
             "started_at": started_at,
             "expires_at": None,
             "submitted_at": current.isoformat(),
@@ -1482,10 +1486,11 @@ def finalize_expired_quiz_attempts(
         except Exception as exc:
             logger.warning("Failed to finalize expired quiz attempt %s: %s", attempt["id"], exc)
 
-    # 2. Recover any submitted attempts whose merit award previously failed
+    # 2. Recover any submitted attempts whose merit award previously failed.
+    # Uses the sparse `merit_pending == True` flag so idle sweeps read 0 docs.
     for snap in (
         db.collection(QUIZ_ATTEMPTS_COLLECTION)
-        .where("status", "==", QuizAttemptStatus.SUBMITTED.value)
+        .where("merit_pending", "==", True)
         .stream()
     ):
         attempt = snap.to_dict() or {}
