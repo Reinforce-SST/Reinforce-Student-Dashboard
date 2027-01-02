@@ -185,7 +185,6 @@ def batch_update_contributions(
     """Update editable fields of multiple contribution records in one batch."""
     admin_id = _admin_id(admin)
     updated_records = []
-    affected_users = set()
     for item in payload.updates:
         try:
             rec = service.update_contribution(
@@ -195,12 +194,8 @@ def batch_update_contributions(
                 admin_id=admin_id,
             )
             updated_records.append(rec)
-            affected_users.add(rec.user_id)
         except service.ContributionError as error:
             raise _handle(error) from None
-
-    for uid in affected_users:
-        service.sync_user_points(db, uid)
 
     from app.api.v1.endpoints.users import invalidate_users_cache
     invalidate_users_cache()

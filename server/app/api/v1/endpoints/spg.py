@@ -15,7 +15,10 @@ Handlers are sync `def` on purpose: the Firestore client blocks, so FastAPI
 runs them in a threadpool instead of stalling the event loop.
 """
 
+import logging
 from typing import Any, List, Optional
+
+logger = logging.getLogger(__name__)
 
 from fastapi import (
     APIRouter,
@@ -777,8 +780,7 @@ def attach_spg_idea(
 
                     db.collection("events").document(event_id).update(cell_updates)
         except Exception as e:
-            # Non-blocking sync failure logged
-            print(f"Warning: Failed to sync idea to event matrix for SPG {spg_id}: {e}")
+            logger.warning("Failed to sync idea to event matrix for SPG %s: %s", spg_id, e)
 
     refreshed = service.require_spg(db, spg_id)
     return _respond(db, refreshed)

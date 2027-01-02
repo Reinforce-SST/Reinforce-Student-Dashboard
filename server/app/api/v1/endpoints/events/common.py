@@ -195,15 +195,17 @@ def invalidate_events_cache() -> None:
 
 def _get_all_event_summaries() -> List[EventSummary]:
     now = time.time()
+    # Resolve proxy target so test monkeypatches of events.db produce a distinct db_id.
+    current_db_id = id(db._target()) if isinstance(db, _PackageAttrProxy) else id(db)
     if (
-        _events_summary_cache["db_id"] == id(db)
+        _events_summary_cache["db_id"] == current_db_id
         and now - _events_summary_cache["timestamp"] < _EVENTS_CACHE_TTL_SECONDS
     ):
         return _events_summary_cache["items"]
 
     items = [_doc_to_event_summary(d) for d in db.collection(EVENTS_COLLECTION).stream()]
     _events_summary_cache["timestamp"] = now
-    _events_summary_cache["db_id"] = id(db)
+    _events_summary_cache["db_id"] = current_db_id
     _events_summary_cache["items"] = items
     return items
 

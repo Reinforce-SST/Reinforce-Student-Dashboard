@@ -1,6 +1,10 @@
 """Hackathon track selection, project submissions, idea attachment, and comprehensive exports."""
 
+import logging
+
 from .common import *  # noqa: F401,F403
+
+logger = logging.getLogger(__name__)
 from .common import (
     _active_registration,
     _check_matrix_access,
@@ -224,7 +228,7 @@ def submit_event_project(
                     "updated_at": now_timestamp,
                 })
             except Exception as e:
-                print(f"Warning: Failed to sync idea to SPG {spg_id}: {e}")
+                logger.warning("Failed to sync idea to SPG %s: %s", spg_id, e)
 
     # Auto-update matrix cells for submission and idea columns if they exist
     raw_columns: List[Dict[str, Any]] = event_data.get("matrix_columns") or []

@@ -923,6 +923,8 @@ def assign_all_matrix_column(
     attendee_uids: Set[str] = set()
     for doc in reg_docs:
         d = doc.to_dict() or {}
+        if not _active_registration(d):
+            continue
         uid = d.get("user_id")
         if uid:
             attendee_uids.add(uid)

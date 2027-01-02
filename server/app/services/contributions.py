@@ -17,6 +17,8 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from pydantic import ValidationError
+
 from app.schemas.contributions import (
     AdminAwardSPG,
     AdminAwardUser,

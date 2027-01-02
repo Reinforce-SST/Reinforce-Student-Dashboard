@@ -399,9 +399,11 @@ def decline_team_invite(
 ):
     """Decline and remove an incoming team merge invitation."""
     user_uid = get_user_uid(current_user)
+    event_doc = _get_event_doc_or_404(id)
+    event_id = event_doc.id
     regs_ref = (
         db.collection(EVENTS_COLLECTION)
-        .document(id)
+        .document(event_id)
         .collection(REGISTRATIONS_SUBCOLLECTION)
     )
     my_regs = [r for r in _registrations_for_user(regs_ref, user_uid) if _active_registration(r.to_dict() or {})]
