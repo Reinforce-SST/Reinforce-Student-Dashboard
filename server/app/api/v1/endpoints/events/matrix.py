@@ -3,6 +3,7 @@
 from .common import *  # noqa: F401,F403
 from .common import (
     _active_registration,
+    _batch_hydrate_profiles,
     _check_matrix_access,
     _check_member_eligibility,
     _claim_event_slug,
@@ -153,33 +154,7 @@ def get_event_matrix(
             all_uids.add(v)
 
     # Batch-fetch user profiles to eliminate N+1 reads
-    user_profiles: Dict[str, Dict[str, Any]] = {}
-    if all_uids:
-        user_refs = [db.collection(USERS_COLLECTION).document(uid) for uid in all_uids]
-        try:
-            user_snaps = db.get_all(user_refs)
-            for snap in user_snaps:
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[snap.id] = {
-                        "id": snap.id,
-                        "full_name": udata.get("full_name") or "Club Member",
-                        "email": udata.get("email") or "",
-                        "avatar_url": udata.get("avatar_url"),
-                        "batch_year": udata.get("batch_year"),
-                    }
-        except Exception:
-            for uid in all_uids:
-                snap = db.collection(USERS_COLLECTION).document(uid).get()
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[uid] = {
-                        "id": uid,
-                        "full_name": udata.get("full_name") or "Club Member",
-                        "email": udata.get("email") or "",
-                        "avatar_url": udata.get("avatar_url"),
-                        "batch_year": udata.get("batch_year"),
-                    }
+    user_profiles = _batch_hydrate_profiles(all_uids) if all_uids else {}
 
     # Fetch SPGs linked to this event
     event_spgs_raw: List[Dict[str, Any]] = []
@@ -696,7 +671,6 @@ def _sync_matrix_contribution_award(
             snap = ref.get()
             if snap.exists:
                 ref.delete()
-                contribution_service.sync_user_points(db, user_id)
                 _sync_user_points(db, user_id)
                 from app.api.v1.endpoints.users import invalidate_users_cache
                 invalidate_users_cache()

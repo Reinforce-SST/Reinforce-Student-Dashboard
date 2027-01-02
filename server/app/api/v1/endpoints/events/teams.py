@@ -3,6 +3,7 @@
 from .common import *  # noqa: F401,F403
 from .common import (
     _active_registration,
+    _assert_roster_unlocked,
     _check_matrix_access,
     _check_member_eligibility,
     _claim_event_slug,
@@ -12,6 +13,7 @@ from .common import (
     _event_spg_data,
     _get_all_event_summaries,
     _get_event_doc_or_404,
+    _get_visible_event_or_404,
     _hydrate_single_registration_profiles,
     _parse_utc,
     _registrations_for_user,
@@ -34,18 +36,8 @@ def get_team_pool(
 ):
     """Query registered participants for this event who can be invited/merged into teams."""
     user_uid = get_user_uid(current_user)
-    event_doc = _get_event_doc_or_404(id)
+    event_doc, event = _get_visible_event_or_404(id, current_user)
     event_id = event_doc.id
-    event = _doc_to_event_document(event_doc)
-
-    if not is_admin_user(current_user) and event.status in {
-        EventStatus.DRAFT.value,
-        EventStatus.ARCHIVED.value,
-    }:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Event '{id}' not found",
-        )
 
     regs_ref = (
         db.collection(EVENTS_COLLECTION)
@@ -87,19 +79,7 @@ def get_team_pool(
         candidate_regs.append(rdata)
         uids_to_fetch.add(r_uid)
 
-    profiles_map: Dict[str, Dict[str, Any]] = {}
-    if uids_to_fetch:
-        refs = [db.collection(USERS_COLLECTION).document(u) for u in uids_to_fetch]
-        try:
-            snaps = db.get_all(refs)
-            for snap in snaps:
-                if snap.exists:
-                    profiles_map[snap.id] = snap.to_dict() or {}
-        except Exception:
-            for u in uids_to_fetch:
-                snap = db.collection(USERS_COLLECTION).document(u).get()
-                if snap.exists:
-                    profiles_map[u] = snap.to_dict() or {}
+    profiles_map = batch_get_user_docs(db, uids_to_fetch) if uids_to_fetch else {}
 
     query_str = (q or "").strip().lower()
     results: List[TeamPoolMemberSummary] = []
@@ -147,18 +127,8 @@ def create_or_update_team(
 ):
     """Create a squad (if solo) or update team settings (name, track, custom fields) if team leader."""
     user_uid = get_user_uid(current_user)
-    event_doc = _get_event_doc_or_404(id)
+    event_doc, event = _get_visible_event_or_404(id, current_user)
     event_id = event_doc.id
-    event = _doc_to_event_document(event_doc)
-
-    if not is_admin_user(current_user) and event.status in {
-        EventStatus.DRAFT.value,
-        EventStatus.ARCHIVED.value,
-    }:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Event '{id}' not found",
-        )
 
     if event.participation.mode.value != "team":
         raise HTTPException(
@@ -166,13 +136,11 @@ def create_or_update_team(
             detail="Team management is only available for team events.",
         )
 
-    if event.team_settings and event.team_settings.lock_rosters_at:
-        lock_dt = _parse_utc(str(event.team_settings.lock_rosters_at))
-        if lock_dt <= datetime.now(timezone.utc) and not is_admin_user(current_user):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Team rosters and configuration are locked for this event.",
-            )
+    _assert_roster_unlocked(
+        event,
+        current_user,
+        "Team rosters and configuration are locked for this event.",
+    )
 
     regs_ref = (
         db.collection(EVENTS_COLLECTION)
@@ -429,18 +397,8 @@ def merge_team(
 ):
     """Merge current user (or their squad) into another team via invite_code or invite_id."""
     user_uid = get_user_uid(current_user)
-    event_doc = _get_event_doc_or_404(id)
+    event_doc, event = _get_visible_event_or_404(id, current_user)
     event_id = event_doc.id
-    event = _doc_to_event_document(event_doc)
-
-    if not is_admin_user(current_user) and event.status in {
-        EventStatus.DRAFT.value,
-        EventStatus.ARCHIVED.value,
-    }:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Event '{id}' not found",
-        )
 
     if event.team_settings and event.team_settings.lock_rosters_at:
         lock_dt = _parse_utc(str(event.team_settings.lock_rosters_at))
@@ -609,18 +567,8 @@ def leave_team(
 ):
     """Leave current squad back to solo registered state without cancelling event RSVP."""
     user_uid = get_user_uid(current_user)
-    event_doc = _get_event_doc_or_404(id)
+    event_doc, event = _get_visible_event_or_404(id, current_user)
     event_id = event_doc.id
-    event = _doc_to_event_document(event_doc)
-
-    if not is_admin_user(current_user) and event.status in {
-        EventStatus.DRAFT.value,
-        EventStatus.ARCHIVED.value,
-    }:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Event '{id}' not found",
-        )
 
     if event.team_settings and event.team_settings.lock_rosters_at:
         lock_dt = _parse_utc(str(event.team_settings.lock_rosters_at))
@@ -722,18 +670,8 @@ def lock_team_roster(
 ):
     """Lock team roster and automatically mint an SPG for the squad."""
     user_uid = get_user_uid(current_user)
-    event_doc = _get_event_doc_or_404(id)
+    event_doc, event = _get_visible_event_or_404(id, current_user)
     event_id = event_doc.id
-    event = _doc_to_event_document(event_doc)
-
-    if not is_admin_user(current_user) and event.status in {
-        EventStatus.DRAFT.value,
-        EventStatus.ARCHIVED.value,
-    }:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Event '{id}' not found",
-        )
 
     regs_ref = (
         db.collection(EVENTS_COLLECTION)
@@ -843,18 +781,8 @@ def unlock_team_roster(
 ):
     """Unlock team roster so teammates can join or leave."""
     user_uid = get_user_uid(current_user)
-    event_doc = _get_event_doc_or_404(id)
+    event_doc, event = _get_visible_event_or_404(id, current_user)
     event_id = event_doc.id
-    event = _doc_to_event_document(event_doc)
-
-    if not is_admin_user(current_user) and event.status in {
-        EventStatus.DRAFT.value,
-        EventStatus.ARCHIVED.value,
-    }:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Event '{id}' not found",
-        )
 
     regs_ref = (
         db.collection(EVENTS_COLLECTION)

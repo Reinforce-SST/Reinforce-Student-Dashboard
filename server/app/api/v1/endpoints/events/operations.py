@@ -7,6 +7,7 @@ from .common import *  # noqa: F401,F403
 logger = logging.getLogger(__name__)
 from .common import (
     _active_registration,
+    _batch_hydrate_profiles,
     _check_matrix_access,
     _check_member_eligibility,
     _claim_event_slug,
@@ -531,28 +532,7 @@ def export_comprehensive_event_data(
                 all_uids.add(m)
 
     # Batch resolve profiles
-    user_profiles: Dict[str, Dict[str, Any]] = {}
-    if all_uids:
-        user_refs = [db.collection(USERS_COLLECTION).document(uid) for uid in all_uids]
-        try:
-            for snap in db.get_all(user_refs):
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[snap.id] = {
-                        "full_name": udata.get("full_name") or "Member",
-                        "email": udata.get("email") or "",
-                        "batch_year": udata.get("batch_year"),
-                    }
-        except Exception:
-            for uid in all_uids:
-                snap = db.collection(USERS_COLLECTION).document(uid).get()
-                if snap.exists:
-                    udata = snap.to_dict() or {}
-                    user_profiles[uid] = {
-                        "full_name": udata.get("full_name") or "Member",
-                        "email": udata.get("email") or "",
-                        "batch_year": udata.get("batch_year"),
-                    }
+    user_profiles = _batch_hydrate_profiles(all_uids, default_name="Member") if all_uids else {}
 
     rows: List[Dict[str, Any]] = []
     for r_dict in raw_regs:
